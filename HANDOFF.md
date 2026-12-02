@@ -1,5 +1,83 @@
 # Handoff — 2026-11-18
 
+## 2026-12-02 OpenCode 2.4.3 compatibility and host upgrade (`v0.5.2`)
+
+**Trigger.** The host CLI was on OpenCode **2.4.1** while **2.4.3** was the
+newest stable release (published 2026-11-29T19:38Z; 2.4.2 on
+2026-11-26T00:59Z). Both are inside the plugin's declared `>=2.0.26 <2.5.0`
+range, so the work was to prove the runtime contract on the exact host and to
+raise the build/validation pin.
+
+**Classification.** `IMPLEMENTATION WITHIN APPROVED ARCHITECTURE`. No change to
+pricing policy, holds, transport guard, recovery, storage schema, RPC, or the
+one-package/one-engine model.
+
+**API contract review.** `@opencode/plugin` 2.4.1 and 2.4.3 were unpacked and
+diffed. Four declaration files changed: `gui/host-apis.d.ts` (composer quote
+wording, new `submit` button variant), `gui/icon-name.d.ts` and
+`gui/solid.d.ts` (generated GUI declarations), `promise/event.d.ts` (event
+domain now also excludes the experimental `experimental.space.*` events). The
+SDK's build pins moved to `@opencode/theme@2.4.3` and OpenTUI `0.9.9`.
+`model.request`, `http.request`, `experimental.ws.handshake`,
+`experimental.ws.send`, `retry`, session events, storage, RPC,
+`context.app.version`, and `context.keymap.layer()` keep their 2.4.0
+signatures. No runtime code change.
+
+**Implementation (v0.5.2).** Version `0.5.2`; dependency
+`@opencode/plugin@2.4.3`; compat matrix accepts `2.4.3`; `compat.ts` doc block,
+README, ARCHITECTURE, DECISIONS, ROADMAP, RELEASING, SECURITY,
+`docs/development.md`, CHANGELOG, and release notes reconciled.
+`dist/gui-experimental.cjs` is unchanged.
+
+**Automated.** OpenCode **2.4.3** (new host CLI): `npm run lint`,
+`npm run typecheck`, `npm pack --dry-run`, and `npm test` — **149 tests, 0
+failures**, including the real fixture, packed-install, and real-TUI checks
+(the real TUI test used the freshly installed 2.4.3 binary). No paid provider
+traffic.
+
+**CI.** PR **#30** (`fix/opencode-2.4.3-compat`), run **46858556012**:
+ubuntu-latest and macos-latest pass.
+
+**Release.** Merge commit and tag target `4a0dc91`; tag `v0.5.2`; asset
+`opencode-offpeak-0.5.2.tgz` (168261 bytes, SHA-256
+`2c502e60bf63bf67e8884cef661cdbb8b295cdde903bcb133bbe4a28c71c142a`),
+byte-identical from a clean tag checkout after `npm ci && npm run compile &&
+npm pack`.
+
+**Host upgrade.** `/root/.opencode/bin/opencode` replaced atomically (rename)
+from the checksum-verified `opencode-linux-x64.tar.gz` release asset
+(`SHA256SUMS` verified) while the previous process kept its old inode; the
+`/root/cli-persistence/bin/opencode` wrapper is unchanged. `opencode --version`
+reports **v2.4.3**.
+
+**Deployment.** `/root/.config/opencode/opencode.json` pins
+`git+https://github.com/lutzkind/opencode-offpeak.git#v0.5.2`; `opencode
+reload` loaded it into the running service, and the next CLI connection
+restarted the background service (`reason=version-mismatch
+previousVersion=2.4.2`) so `service.json` now reports **2.4.3**
+(`/root/.opencode/bin/opencode serve --service`). The cache entry
+`git-opencode-offpeak-a62b88c379c2` contains v0.5.2; `opencode plugin list`
+reports version `4a0dc91`; the log shows `loading plugin ... #v0.5.2` for the
+new server run with no `plugin operation failed`. A live TUI attached to the
+service rendered `/offpeak status`: CLI protection ON, Desktop protection OFF,
+`Pricing: OFF_PEAK`, `Requests: ALLOWED`.
+
+**Exact-tag install proof.** An isolated `opencode --standalone` 2.4.3 TUI
+configured only with `git+...opencode-offpeak.git#v0.5.2` completed plugin
+setup (`plugin=opencode-offpeak role=cli`), rendered `/offpeak status`, and
+logged no `Keymap.Provider is missing`.
+
+**Residual limitations.**
+
+- The Desktop app's own `opencode.json(c)` must list `#v0.5.2` and be fully
+  restarted; this host cannot update a remote macOS install. Desktop 2.3.0+
+  remains required.
+- No Desktop/Electron window exists on this host; GUI behavior is verified
+  through the packaged bundle, the installed 2.4.3 GUI SDK, and the shared RPC
+  contract.
+- The ceiling remains `>=2.0.26 <2.5.0`; 2.5.0 is rejected until tested.
+- `opencode-free-first` remains pinned at v0.4.0 and was not modified.
+
 ## 2026-11-26 Release a hold from any location (`v0.5.1`)
 
 **Trigger.** A Desktop/local chat was held at peak while `clientStatus` already reported
