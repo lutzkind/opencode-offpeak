@@ -129,15 +129,17 @@ on start-up and explicit chat commands reaps only sessions that a supported
 `package.json` declares `engines.opencode >=2.0.26 <2.5.0`. Both entrypoints
 check `context.app.version` at setup and refuse an unsupported host with an
 explicit error. The range has been validated at 2.0.26, 2.0.27, 2.0.30, 2.1.3,
-2.2.6, 2.3.0, 2.3.2, 2.4.0, 2.4.1, and 2.4.2.
+2.2.6, 2.3.0, 2.3.2, 2.4.0, 2.4.1, 2.4.2, and 2.4.3.
 
 OpenCode 2.3 added plugin surfaces and deprecated `generate`; OpenCode 2.3.1
 enabled background compaction by default; 2.3.2 changed only
 `experimental.generate` and prompt caching; 2.4 added background jobs, video,
-automations, GUI icons, and composer delivery modes. None of those changed
+automations, GUI icons, and composer delivery modes; 2.4.1 added plugin
+automation hooks and 2.4.2/2.4.3 only changed GUI composer presentation and
+their build dependencies. None of those changed
 `model.request`, `http.request`, the experimental WebSocket hooks, `retry`,
 session events, storage, RPC, or `context.keymap.layer()`. The Desktop GUI SDK
-exists from 2.3.0; the GUI entrypoint is built against 2.4.1.
+exists from 2.3.0; the GUI entrypoint is built against 2.4.3.
 
 ## Testing contract
 

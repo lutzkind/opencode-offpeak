@@ -42,6 +42,8 @@ test("supported OpenCode versions match the tested 2.0.26–2.4.x range", () => 
     "v2.4.0",
     "2.4.1",
     "2.4.2",
+    "2.4.3",
+    "v2.4.3",
     "2.4.99",
   ]) {
     assert.equal(isSupportedOpenCodeVersion(version), true, version);
@@ -74,6 +76,7 @@ test("compatibility guard passes inside the range and fails clearly outside it",
   assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.3.2" }, "server"));
   assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.3.99" }, "TUI"));
   assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.4.0" }, "server"));
+  assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.4.3" }, "server"));
   assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.4.99" }, "TUI"));
   assert.throws(
     () => assertSupportedOpenCode({ version: "2.0.25" }, "TUI"),

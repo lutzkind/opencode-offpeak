@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.2 - 2026-12-02
+
+### Changed
+
+- **OpenCode 2.4.3 hosts are validated.** OpenCode 2.4.2 and 2.4.3 both landed
+  inside the declared `>=2.0.26 <2.5.0` range. The published
+  `@opencode/plugin` 2.4.1 → 2.4.3 declarations add only a composer-quote
+  wording change, a `submit` button variant, the experimental
+  `experimental.space.*` event filter, and newer theme/OpenTUI build
+  dependencies. No hook, RPC channel, storage call, or TUI surface this plugin
+  uses changed, so the verified range is unchanged and the build dependency
+  moves to `@opencode/plugin@2.4.3`.
+- Runtime behavior is identical to v0.5.1.
+
+### Validation
+
+- Full suite on OpenCode **2.4.3**: **149 tests, 0 failures**, including
+  the real fixture and packed real-TUI checks; lint, typecheck, `npm pack
+  --dry-run`, and the committed GUI bundle are unchanged by the SDK bump.
+- The real-TUI smoke test loads the installed 2.4.3 CLI, waits for the plugin
+  setup log line, and verifies `/offpeak status`.
+
 ## 0.5.1 - 2026-11-26
 
 ### Fixed

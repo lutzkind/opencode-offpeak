@@ -2,7 +2,7 @@
 
 ## Current: 0.5.x
 
-- OpenCode CLI v2.0.26 API adapter; compatibility extended through 2.4.1, including background compaction.
+- OpenCode CLI v2.0.26 API adapter; compatibility extended through 2.4.3, including background compaction.
 - Two independent persistent client globals: CLI Protection and Desktop Protection.
 - One per-chat setting: follow the client global, always protect, or allow peak. The most recently opened client owns the chat default.
 - Native Desktop settings page (`./gui-experimental`) with the two global switches and the per-chat selector.

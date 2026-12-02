@@ -1,5 +1,33 @@
 # Decisions
 
+## 2026-12-02: OpenCode 2.4.3 validation (v0.5.2)
+
+OpenCode **2.4.2** (2026-11-26T00:59Z) and **2.4.3** (2026-11-29T19:38Z) were
+published after the v0.5.1 release. The declared range `>=2.0.26 <2.5.0`
+already admits both, so the question was whether any surface this plugin relies
+on changed.
+
+The published `@opencode/plugin` declarations were unpacked and diffed from
+2.4.1 to 2.4.3. Four declaration files changed: `gui/host-apis.d.ts` (composer
+quote wording and a new `submit` button variant), `gui/icon-name.d.ts` and
+`gui/solid.d.ts` (generated GUI declarations), and `promise/event.d.ts` (the
+event domain now also excludes the experimental `experimental.space.*` events).
+The only other change is version pins to `@opencode/theme@2.4.3` and OpenTUI
+`0.9.9` in the SDK's own build dependencies. `model.request`, `http.request`,
+`experimental.ws.handshake`, `experimental.ws.send`, `retry`, session events,
+storage, RPC, `context.app.version`, and `context.keymap.layer()` keep their
+2.4.0 signatures.
+
+Decision: keep the range, raise the build dependency to
+`@opencode/plugin@2.4.3`, run the complete suite on the real 2.4.3 CLI/TUI, and
+ship the validation as `v0.5.2`. Rejected alternatives:
+
+- Leaving the build dependency at 2.4.1. The declared range already allows
+  2.4.3, but the release notes would overstate what was actually compiled and
+  tested.
+- Widening the range to `2.5.0`. That release has not been tested; the guard
+  stays fail-closed until it is.
+
 ## 2026-11-26: A settings change wakes every location (v0.5.1)
 
 OpenCode loads one plugin setup per project directory, but the plugin RPC has
