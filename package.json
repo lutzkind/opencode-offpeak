@@ -1,6 +1,6 @@
 {
   "name": "opencode-offpeak",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Hold peak-priced OpenCode requests until off-peak, with independent CLI and Desktop switches and a per-chat override.",
   "author": "Lutz Kind",
   "license": "MIT",
@@ -85,7 +85,7 @@
   },
   "homepage": "https://github.com/lutzkind/opencode-offpeak#readme",
   "dependencies": {
-    "@opencode/plugin": "2.4.1"
+    "@opencode/plugin": "2.4.3"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
