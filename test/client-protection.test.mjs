@@ -104,6 +104,7 @@ async function harness(now = "2026-10-12T01:30:00Z", options = {}) {
     recoveries: new RecoveryRepository(storage),
     sessionOverrides: new SessionOverridesRepository(storage),
     clients: new ClientsRepository(storage),
+    ...(options.processClient ? { processClient: options.processClient } : {}),
     location: "test-location",
     config,
     sessions,
@@ -126,6 +127,7 @@ async function harness(now = "2026-10-12T01:30:00Z", options = {}) {
         recoveries: new RecoveryRepository(storage),
         sessionOverrides: new SessionOverridesRepository(storage),
         clients: new ClientsRepository(storage),
+        ...(options.processClient ? { processClient: options.processClient } : {}),
         location: "test-location",
         config,
         sessions,
@@ -249,7 +251,11 @@ test("overrides written through different locations are both preserved", async (
 test("both client defaults start ON and an absent document is not rewritten", async () => {
   const h = await harness();
   try {
-    assert.deepEqual((await h.engine.clientStatus()).defaults, { cli: "ON", desktop: "ON" });
+    assert.deepEqual((await h.engine.clientStatus()).defaults, {
+      cli: "ON",
+      desktop: "ON",
+      acp: "ON",
+    });
     assert.equal(h.storage.values.has(CLIENT_SETTINGS_STORAGE_KEY), false);
   } finally {
     await h.close();
@@ -260,11 +266,23 @@ test("CLI and Desktop defaults are independent", async () => {
   const h = await harness();
   try {
     await h.engine.setClientProtection("cli", "off");
-    assert.deepEqual((await h.engine.clientStatus()).defaults, { cli: "OFF", desktop: "ON" });
+    assert.deepEqual((await h.engine.clientStatus()).defaults, {
+      cli: "OFF",
+      desktop: "ON",
+      acp: "ON",
+    });
     await h.engine.setClientProtection("desktop", "off");
-    assert.deepEqual((await h.engine.clientStatus()).defaults, { cli: "OFF", desktop: "OFF" });
+    assert.deepEqual((await h.engine.clientStatus()).defaults, {
+      cli: "OFF",
+      desktop: "OFF",
+      acp: "ON",
+    });
     await h.engine.setClientProtection("cli", "on");
-    assert.deepEqual((await h.engine.clientStatus()).defaults, { cli: "ON", desktop: "OFF" });
+    assert.deepEqual((await h.engine.clientStatus()).defaults, {
+      cli: "ON",
+      desktop: "OFF",
+      acp: "ON",
+    });
   } finally {
     await h.close();
   }
@@ -279,6 +297,75 @@ test("an unregistered chat stays protected regardless of both globals", async ()
     assert.equal(status.session.ownership, "unknown");
     assert.equal(status.session.protection, "ON");
     assert.equal(status.session.source, "unknown");
+  } finally {
+    await h.close();
+  }
+});
+
+test("an ACP process attributes unregistered chats to the ACP default", async () => {
+  const h = await harness(PEAK, { processClient: "acp" });
+  try {
+    const initial = await h.engine.clientStatus({ sessionID: "acp-session" });
+    assert.equal(initial.session.ownership, "acp");
+    assert.equal(initial.session.protection, "ON");
+    assert.equal(initial.session.source, "client-default");
+
+    await h.engine.setClientProtection("acp", "off");
+    const off = await h.engine.clientStatus({ sessionID: "acp-session" });
+    assert.equal(off.session.protection, "OFF");
+    await h.engine.guardModelRequest({
+      sessionID: "acp-session",
+      ...selectedModel,
+      kind: "primary",
+      transport: "model",
+    });
+  } finally {
+    await h.close();
+  }
+});
+
+test("the ACP default does not authorize an unknown chat without an ACP process", async () => {
+  const h = await harness(PEAK);
+  try {
+    await h.engine.setClientProtection("acp", "off");
+    const status = await h.engine.clientStatus({ sessionID: "unknown-session" });
+    assert.equal(status.session.ownership, "unknown");
+    assert.equal(status.session.protection, "ON");
+    assert.equal(status.session.source, "unknown");
+  } finally {
+    await h.close();
+  }
+});
+
+test("an explicit client registration wins over the ACP process surface", async () => {
+  const h = await harness(PEAK, { processClient: "acp" });
+  try {
+    await h.engine.setClientProtection("cli", "on");
+    await h.engine.setClientProtection("acp", "off");
+    await h.engine.registerSessionClient("shared-acp", "cli");
+    const status = await h.engine.clientStatus({ sessionID: "shared-acp" });
+    assert.equal(status.session.ownership, "cli");
+    assert.equal(status.session.protection, "ON");
+    assert.equal(status.session.source, "client-default");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a stored clients document without ACP migrates the ACP default to ON", async () => {
+  const storage = new MemoryStorage();
+  await storage.set(CLIENT_SETTINGS_STORAGE_KEY, {
+    schemaVersion: 1,
+    defaults: { cli: "off", desktop: "off" },
+    sessions: {},
+  });
+  const h = await harness(undefined, { storage });
+  try {
+    assert.deepEqual((await h.engine.clientStatus()).defaults, {
+      cli: "OFF",
+      desktop: "OFF",
+      acp: "ON",
+    });
   } finally {
     await h.close();
   }
@@ -457,7 +544,7 @@ test("defaults, ownership, and chat settings persist across a restart", async ()
     await h.engine.dispose();
     const restarted = await h.restart();
     const status = await restarted.clientStatus({ sessionID: "persisted" });
-    assert.deepEqual(status.defaults, { cli: "OFF", desktop: "ON" });
+    assert.deepEqual(status.defaults, { cli: "OFF", desktop: "ON", acp: "ON" });
     assert.equal(status.session.ownership, "cli");
     assert.equal(status.session.protection, "ON");
     assert.equal(status.session.override, "on");
@@ -544,7 +631,7 @@ test("invalid stored client settings fail closed and are never overwritten", asy
   const h = await harness("2026-10-12T02:00:00Z", { storage });
   try {
     const status = await h.engine.clientStatus({ sessionID: "invalid-doc" });
-    assert.deepEqual(status.defaults, { cli: "ON", desktop: "ON" });
+    assert.deepEqual(status.defaults, { cli: "ON", desktop: "ON", acp: "ON" });
     assert.equal(status.session.protection, "ON");
     assert.ok(status.error);
     await assert.rejects(h.engine.setClientProtection("cli", "off"));

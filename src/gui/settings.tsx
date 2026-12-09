@@ -40,7 +40,7 @@ export function OffpeakSettings(props: { ctx: Context }) {
   };
   const targetSessionID = () => resolvedSession()?.id;
   const currentSession = () => status()?.session;
-  const globalDefault = (client: "cli" | "desktop") => status()?.defaults[client] ?? "ON";
+  const globalDefault = (client: "cli" | "desktop" | "acp") => status()?.defaults[client] ?? "ON";
   const chatSetting = (): ChatSetting => {
     const session = currentSession();
     if (session?.override === "on" || session?.override === "off") return session.override;
@@ -150,7 +150,9 @@ export function OffpeakSettings(props: { ctx: Context }) {
       return "Explicitly allowed at peak. Verified peak-priced requests run immediately in this chat only.";
     }
     if (session.source === "client-default") {
-      return `Following the ${session.ownership === "desktop" ? "Desktop" : "CLI"} global (${session.protection}).`;
+      const owner =
+        session.ownership === "desktop" ? "Desktop" : session.ownership === "acp" ? "ACP" : "CLI";
+      return `Following the ${owner} global (${session.protection}).`;
     }
     return "No client has registered this chat yet, so it stays protected. Pick a setting to make it explicit.";
   };
@@ -169,7 +171,7 @@ export function OffpeakSettings(props: { ctx: Context }) {
   return (
     <ui.SettingsLayout
       title="Offpeak"
-      description="Two global switches and one optional per-chat override. Peak requests wait in place and continue when off-peak starts."
+      description="CLI and Desktop global switches and one optional per-chat override. ACP is controlled with /offpeak acp on|off. Peak requests wait in place and continue when off-peak starts."
     >
       <ui.SettingsSection
         title="Global protection"
@@ -244,7 +246,9 @@ export function OffpeakSettings(props: { ctx: Context }) {
                   label:
                     currentSession()?.ownership === "desktop"
                       ? `Follow Desktop global (${globalDefault("desktop")})`
-                      : `Follow CLI global (${globalDefault("cli")})`,
+                      : currentSession()?.ownership === "acp"
+                        ? `Follow ACP global (${globalDefault("acp")})`
+                        : `Follow CLI global (${globalDefault("cli")})`,
                 },
                 { value: "on", label: "Always protect" },
                 { value: "off", label: "Allow peak" },

@@ -73,8 +73,9 @@ export interface PricingAnswer {
 /**
  * How a session's protection was decided. `session-override` is an explicit
  * per-chat setting; `client-default` follows the client that most recently
- * opened the chat; `unknown` means no client registered it, so it stays
- * protected (fail-closed).
+ * opened the chat or the known process surface (ACP); `unknown` means neither
+ * a client registration nor a process surface identified the caller, so it
+ * stays protected (fail-closed).
  */
 export type ProtectionSource = "session-override" | "client-default" | "unknown";
 
@@ -90,7 +91,7 @@ export interface ClientSessionStatus {
 }
 
 export interface ClientStatus {
-  defaults: { cli: "ON" | "OFF"; desktop: "ON" | "OFF" };
+  defaults: { cli: "ON" | "OFF"; desktop: "ON" | "OFF"; acp: "ON" | "OFF" };
   session?: ClientSessionStatus;
   /** Set when the stored client document could not be read or written. */
   error?: string;
@@ -109,8 +110,8 @@ export interface EngineStatus {
   override: { active: false };
   /** Explicit chat override only: "ON"/"OFF" when one is stored. */
   sessionProtection?: "ON" | "OFF";
-  /** Persistent CLI and Desktop client defaults. */
-  clientDefaults: { cli: "ON" | "OFF"; desktop: "ON" | "OFF" };
+  /** Persistent CLI, Desktop, and ACP client defaults. */
+  clientDefaults: { cli: "ON" | "OFF"; desktop: "ON" | "OFF"; acp: "ON" | "OFF" };
   /** Client ownership and effective protection for the queried session. */
   client?: ClientSessionStatus;
   /** Effective protection, including a client default, for the queried session. */
@@ -369,8 +370,15 @@ export interface EngineOptions {
   recoveries?: RecoveryRepository;
   /** Optional persisted per-session protection overrides. */
   sessionOverrides?: SessionOverridesRepository;
-  /** Optional persisted CLI/Desktop defaults and session ownership. */
+  /** Optional persisted CLI/Desktop/ACP defaults and session ownership. */
   clients?: ClientsRepository;
+  /**
+   * The client surface that owns every unregistered session in this process.
+   * Set only when OpenCode runs a dedicated server for a known surface, as it
+   * does for ACP (`context.app.name === "acp"`). An explicit session
+   * registration still wins; absence keeps the fail-closed `unknown` behavior.
+   */
+  processClient?: OffpeakClient;
   /** Plugin instance location; recovery entries are scoped to it. */
   location?: string;
   clock?: EngineClock;
@@ -443,14 +451,20 @@ export class OffpeakEngine {
   readonly #sessionOverridesRepo: SessionOverridesRepository | undefined;
   #sessionSettingsError: string | undefined;
   /**
-   * Persistent client-level defaults. Both start ON, so an installation that
+   * Persistent client-level defaults. All start ON, so an installation that
    * predates this feature and every session whose client is unknown stay
    * protected. Only the selected client's field is ever written.
    */
-  #clientDefaults: ClientDefaults = { cli: "on", desktop: "on" };
+  #clientDefaults: ClientDefaults = { cli: "on", desktop: "on", acp: "on" };
   /** Sessions observed by a client extension. Absence means unknown. */
   readonly #clientSessions = new Map<string, SessionClientOwnership>();
   readonly #clientsRepo: ClientsRepository | undefined;
+  /**
+   * The known surface of a dedicated process, such as ACP. It applies only to
+   * sessions no client extension has registered; an explicit registration
+   * always wins.
+   */
+  readonly #processClient: OffpeakClient | undefined;
   #clientSettingsError: string | undefined;
   #clientSettingsLoaded = false;
   readonly #location: string;
@@ -476,6 +490,7 @@ export class OffpeakEngine {
     this.#recoveriesRepo = options.recoveries;
     this.#sessionOverridesRepo = options.sessionOverrides;
     this.#clientsRepo = options.clients;
+    this.#processClient = options.processClient;
     this.#location = options.location ?? "";
     this.#clock = options.clock ?? systemClock;
     this.#signal = new AsyncSignal(this.#clock);
@@ -499,7 +514,7 @@ export class OffpeakEngine {
       await this.#loadClientSettings();
     } catch (error) {
       this.#clientSettingsLoaded = false;
-      this.#clientDefaults = { cli: "on", desktop: "on" };
+      this.#clientDefaults = { cli: "on", desktop: "on", acp: "on" };
       this.#clientSessions.clear();
       this.#clientSettingsError =
         error instanceof Error ? error.message : "Stored client settings are unavailable.";
@@ -607,6 +622,7 @@ export class OffpeakEngine {
       defaults: {
         cli: this.#clientDefaults.cli === "off" ? "OFF" : "ON",
         desktop: this.#clientDefaults.desktop === "off" ? "OFF" : "ON",
+        acp: this.#clientDefaults.acp === "off" ? "OFF" : "ON",
       },
       ...(session ? { session } : {}),
       ...(this.#clientSettingsError ? { error: this.#clientSettingsError } : {}),
@@ -817,6 +833,7 @@ export class OffpeakEngine {
       clientDefaults: {
         cli: this.#clientDefaults.cli === "off" ? "OFF" : "ON",
         desktop: this.#clientDefaults.desktop === "off" ? "OFF" : "ON",
+        acp: this.#clientDefaults.acp === "off" ? "OFF" : "ON",
       },
       ...(client
         ? {
@@ -1505,7 +1522,7 @@ export class OffpeakEngine {
       this.#clientSettingsLoaded = true;
       this.#clientSettingsError = undefined;
     } catch (error) {
-      this.#clientDefaults = { cli: "on", desktop: "on" };
+      this.#clientDefaults = { cli: "on", desktop: "on", acp: "on" };
       this.#clientSessions.clear();
       this.#clientSettingsLoaded = false;
       this.#clientSettingsError =
@@ -1542,7 +1559,7 @@ export class OffpeakEngine {
       try {
         document = await repo.load();
       } catch (error) {
-        this.#clientDefaults = { cli: "on", desktop: "on" };
+        this.#clientDefaults = { cli: "on", desktop: "on", acp: "on" };
         this.#clientSessions.clear();
         this.#clientSettingsLoaded = false;
         this.#clientSettingsError =
@@ -1567,8 +1584,8 @@ export class OffpeakEngine {
   }
 
   #assertClient(client: string): asserts client is OffpeakClient {
-    if (client !== "cli" && client !== "desktop") {
-      throw new Error("Client must be cli or desktop.");
+    if (client !== "cli" && client !== "desktop" && client !== "acp") {
+      throw new Error("Client must be cli, desktop, or acp.");
     }
   }
 
@@ -1576,20 +1593,21 @@ export class OffpeakEngine {
    * The effective protection of one session. Precedence is explicit:
    * 1. an explicit per-chat setting wins over any client global;
    * 2. otherwise the chat follows the client that most recently opened it;
-   * 3. an unregistered session is protected (fail-closed).
+   * 3. a dedicated process surface (ACP) owns sessions no extension registered;
+   * 4. otherwise the session is protected (fail-closed).
    */
   #sessionStatus(sessionID: string): ClientSessionStatus {
     if (this.#sessionSettingsError) {
       return {
         sessionID,
-        ownership: this.#clientSessions.get(sessionID)?.owner ?? "unknown",
+        ownership: this.#clientSessions.get(sessionID)?.owner ?? this.#processClient ?? "unknown",
         protection: "ON",
         source: "unknown",
       };
     }
     const override = this.#sessionProtections.get(sessionID);
     const ownership = this.#clientSessions.get(sessionID);
-    const state: ClientOwnershipState = ownership?.owner ?? "unknown";
+    const state: ClientOwnershipState = ownership?.owner ?? this.#processClient ?? "unknown";
     if (override) {
       return {
         sessionID,
@@ -1599,7 +1617,7 @@ export class OffpeakEngine {
         override: override.protection,
       };
     }
-    if (state === "cli" || state === "desktop") {
+    if (state === "cli" || state === "desktop" || state === "acp") {
       return {
         sessionID,
         ownership: state,

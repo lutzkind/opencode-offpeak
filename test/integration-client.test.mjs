@@ -243,7 +243,7 @@ test(`real OpenCode ${hostVersion} fixture: CLI and Desktop defaults are indepen
 
     const statusModel = { providerID: model.providerID, modelID: model.id };
     const defaults = (await rpc().control({ action: "client" })).client.defaults;
-    assert.deepEqual(defaults, { cli: "ON", desktop: "OFF" });
+    assert.deepEqual(defaults, { cli: "ON", desktop: "OFF", acp: "ON" });
     const cliStatus = (
       await rpc().control({ action: "status", ...statusModel, sessionID: cliSession.id })
     ).status;
@@ -301,7 +301,7 @@ test(`real OpenCode ${hostVersion} fixture: CLI and Desktop defaults are indepen
     await rpc().control({ action: "client-set", client: "cli", protection: "off" });
     await rpc().control({ action: "client-set", client: "desktop", protection: "on" });
     const changed = (await rpc().control({ action: "client" })).client.defaults;
-    assert.deepEqual(changed, { cli: "OFF", desktop: "ON" });
+    assert.deepEqual(changed, { cli: "OFF", desktop: "ON", acp: "ON" });
 
     await server.stop();
     server = await startServer(temp, projectDir);
@@ -312,7 +312,7 @@ test(`real OpenCode ${hostVersion} fixture: CLI and Desktop defaults are indepen
     });
     const restartedDefaults = (await restarted.rpc(OFFPEAK_RPC).control({ action: "client" }))
       .client.defaults;
-    assert.deepEqual(restartedDefaults, { cli: "OFF", desktop: "ON" });
+    assert.deepEqual(restartedDefaults, { cli: "OFF", desktop: "ON", acp: "ON" });
     const restartedCli = (
       await restarted.rpc(OFFPEAK_RPC).control({
         action: "client",
