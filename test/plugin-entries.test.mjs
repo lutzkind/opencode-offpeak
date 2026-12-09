@@ -319,28 +319,28 @@ test("OpenCode v2 server and TUI entrypoints register the request gate and /offp
     // not write the other, and an explicit session override stays distinct
     // from both the global toggle and a client default.
     const initialClients = await rpcHandlers.control({ action: "client" });
-    assert.deepEqual(initialClients.client.defaults, { cli: "ON", desktop: "ON" });
+    assert.deepEqual(initialClients.client.defaults, { cli: "ON", desktop: "ON", acp: "ON" });
     const cliOff = await rpcHandlers.control({
       action: "client-set",
       client: "cli",
       protection: "off",
       sessionID: "entrypoint-client",
     });
-    assert.deepEqual(cliOff.client.defaults, { cli: "OFF", desktop: "ON" });
+    assert.deepEqual(cliOff.client.defaults, { cli: "OFF", desktop: "ON", acp: "ON" });
     const desktopOff = await rpcHandlers.control({
       action: "client-set",
       client: "desktop",
       protection: "off",
       sessionID: "entrypoint-client",
     });
-    assert.deepEqual(desktopOff.client.defaults, { cli: "OFF", desktop: "OFF" });
+    assert.deepEqual(desktopOff.client.defaults, { cli: "OFF", desktop: "OFF", acp: "ON" });
     const cliBackOn = await rpcHandlers.control({
       action: "client-set",
       client: "cli",
       protection: "on",
       sessionID: "entrypoint-client",
     });
-    assert.deepEqual(cliBackOn.client.defaults, { cli: "ON", desktop: "OFF" });
+    assert.deepEqual(cliBackOn.client.defaults, { cli: "ON", desktop: "OFF", acp: "ON" });
     await rpcHandlers.control({
       action: "client-register",
       client: "cli",
@@ -409,7 +409,7 @@ test("OpenCode v2 server and TUI entrypoints register the request gate and /offp
     // `off` now means "CLI protection off", not "pause the plugin and keep
     // blocking". An unregistered session is still protected (fail-closed).
     const off = await rpcHandlers.control({ action: "off" });
-    assert.deepEqual(off.client.defaults, { cli: "OFF", desktop: "ON" });
+    assert.deepEqual(off.client.defaults, { cli: "OFF", desktop: "ON", acp: "ON" });
     await assertStillPending(heldOutcome, 60);
     // A fresh interactive peak request for an unknown session is still held.
     const unknownHeld = hooks

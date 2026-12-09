@@ -1,5 +1,35 @@
 # Decisions
 
+## 2026-12-09: ACP is a known process surface
+
+OpenCode's `acp` command sets `OPENCODE_CLIENT=acp` and starts a dedicated
+`serve --stdio` server for the agent connection. ACP clients such as Qt Creator
+have no client extension and cannot register the chat they open, so every ACP
+session was `UNKNOWN` and protected. During a DeepSeek peak window the plugin
+held the first prompt silently: the ACP client has no TUI toast, and the chat
+looked hung.
+
+Decision: add `acp` as a third client surface. The server entrypoint maps
+`context.app.name === "acp"` to a process surface; unregistered sessions in that
+dedicated process follow `defaults.acp`. The default is ON, so the existing
+fail-closed behavior is unchanged; `/offpeak acp off` is the explicit
+authorization to use verified peak pricing in ACP. An explicit client
+registration still wins over the process surface, and a process with no
+recognized identity (including headless `opencode run`) remains `UNKNOWN` and
+protected. The `clients-v1` document migrates a missing `acp` field to ON.
+
+Rejected alternatives:
+
+- Treating every unregistered session as allowed. It would remove the
+  fail-closed guarantee for `opencode run` and future headless clients.
+- Guessing ACP from the request shape, cwd, MCP servers, or model. Those are
+  shared with other clients and are not a supported identity.
+- Mapping ACP onto the CLI or Desktop global. It would couple unrelated
+  surfaces and make one switch change two products; the dedicated process
+  identity is reliable and deserves its own default.
+- Requiring a per-chat override for every ACP chat. It is manual, does not
+  survive new chats, and gives no visible signal in ACP.
+
 ## 2026-12-02: OpenCode 2.4.3 validation (v0.5.2)
 
 OpenCode **2.4.2** (2026-11-26T00:59Z) and **2.4.3** (2026-11-29T19:38Z) were

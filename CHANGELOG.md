@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **ACP Protection.** OpenCode's `acp` command sets `OPENCODE_CLIENT=acp` and
+  starts a dedicated server for the agent connection. The plugin now maps that
+  identity to a third client surface, so unregistered ACP sessions (Qt Creator,
+  and other ACP clients) follow `defaults.acp` instead of remaining `UNKNOWN`.
+  The default is ON, preserving the existing fail-closed behavior;
+  `/offpeak acp off` allows verified peak pricing in ACP chats. A `clients-v1`
+  document written before this change migrates its missing `acp` field to ON.
+- `/offpeak acp on|off`, an `ACP protection` line in `/offpeak status`, and ACP
+  labels in the Desktop status helpers.
+
+### Validation
+
+- `npm run lint`, `npm run typecheck`, `npm test` (155 tests),
+  `npm pack --dry-run`.
+
 ## 0.5.2 - 2026-12-02
 
 ### Changed

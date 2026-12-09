@@ -216,11 +216,11 @@ export async function readClientStatus(
 
 /**
  * Writes one client's global default through the selected server's typed RPC.
- * The two clients are independent: this never writes the other one.
+ * The client defaults are independent: this never writes another one.
  */
 export async function setClientProtection(
   context: GuiContextLike,
-  client: "cli" | "desktop",
+  client: "cli" | "desktop" | "acp",
   protection: "on" | "off",
   preferredServerID?: string,
   sessionID?: string,
@@ -293,6 +293,8 @@ export function ownershipLabel(ownership: string | undefined): string {
       return "CLI session";
     case "desktop":
       return "Desktop session";
+    case "acp":
+      return "ACP session";
     default:
       return "Unknown client; protected";
   }

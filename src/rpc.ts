@@ -21,7 +21,7 @@ export const OFFPEAK_RPC = {
           providerID: { type: "string" },
           modelID: { type: "string" },
           sessionID: { type: "string" },
-          /** Client-level protection control: "cli" or "desktop". */
+          /** Client-level protection control: "cli", "desktop", or "acp". */
           client: { type: "string" },
           /** Client default to apply: "on" or "off". */
           protection: { type: "string" },
@@ -140,7 +140,7 @@ export interface OffpeakRpcInput {
   modelID?: string;
   /** Current interactive session, for session-scoped protection control. */
   sessionID?: string;
-  /** Client-level protection control: "cli" or "desktop". */
+  /** Client-level protection control: "cli", "desktop", or "acp". */
   client?: string;
   /** Client default to apply: "on" or "off". */
   protection?: string;
@@ -150,7 +150,7 @@ export interface OffpeakRpcInput {
 
 export interface OffpeakClientSessionStatus {
   sessionID: string;
-  ownership: "cli" | "desktop" | "unknown";
+  ownership: "cli" | "desktop" | "acp" | "unknown";
   protection: "ON" | "OFF";
   source: "session-override" | "client-default" | "unknown";
   /** The explicit chat setting, when one is stored. */
@@ -158,7 +158,7 @@ export interface OffpeakClientSessionStatus {
 }
 
 export interface OffpeakClientStatus {
-  defaults: { cli: "ON" | "OFF"; desktop: "ON" | "OFF" };
+  defaults: { cli: "ON" | "OFF"; desktop: "ON" | "OFF"; acp: "ON" | "OFF" };
   session?: OffpeakClientSessionStatus;
   error?: string;
 }
