@@ -1,5 +1,111 @@
 # Handoff — 2026-11-18
 
+## 2026-12-27 OpenCode 2.6.7 compatibility, Psychoscript Desktop GUI, and ACP (`v0.6.0`)
+
+**Trigger.** The newest OpenCode release is **2.6.7** (published
+2026-12-22T10:06Z) and the host CLI was already on 2.6.7. The plugin's previous
+release (v0.5.2) rejected OpenCode 2.5.x/2.6.x at setup and shipped a legacy
+Electron `.cjs` Desktop GUI bundle that OpenCode Desktop 2.6 no longer loads:
+2.6.0 replaced Electron with the native Rune app and requires a Psychoscript
+`plugin.toml` folder, and `@opencode/plugin` no longer exports
+`@opencode/plugin/gui`. Open issues #33 (`Support OpenCode 2.5.x`) and #31
+(`ACP sessions are always UNKNOWN...`) plus open PR #32 (`feat: add ACP client
+surface for headless ACP sessions`) were also pending.
+
+**Classification.** `IMPLEMENTATION WITHIN APPROVED ARCHITECTURE` for the
+server/TUI engine, compatibility range, and ACP process surface. The Desktop GUI
+entrypoint moved to the host-mandated OpenCode 2.6 Psychoscript plugin format
+(`gui/plugin.toml` + `gui/init.ts`, contract 1.22, `server-rpc` capability); the
+server remains the single pricing authority and the GUI calls it only through
+RPC.
+
+**API contract review.** Unpacked `@opencode/plugin` 2.4.3 and 2.6.7 and
+diffed them. Server/TUI surfaces used by this plugin (`model.request`,
+`http.request`, `experimental.ws.handshake`, `experimental.ws.send`, `retry`,
+session events, storage, `context.rpc.register`, `context.app.version`, and
+`context.keymap.layer()`) kept their signatures through 2.5.0/2.5.1 and
+2.6.0–2.6.7; changes were additive (push domain, optional HTTP response,
+session forms, TUI inline math, generated GUI types). OpenCode 2.6 removed the
+legacy Electron GUI exports and introduced Psychoscript GUI plugins; the
+Desktop host contract is 1.23 and its `Server.RpcAsync` returns the raw
+`{ output }` RPC envelope.
+
+**PR #32 and ACP.** PR #32 was reviewed as a sound process-identity design
+(`context.app.name === "acp"` in OpenCode's dedicated `opencode acp` server),
+merged as `fb6b84f8cb8b67be88df8bc9a3936124f4fa5a46`. Verification found its
+RPC `client-set` branch still rejected `acp`; that was fixed and covered.
+`clients-v1` migrates a missing `acp` field to ON (fail-closed default).
+
+**Implementation (`v0.6.0`, PR #34).** Version `0.6.0`; dependency
+`@opencode/plugin@2.6.7`; engines `>=2.0.26 <2.7.0`; compat matrix admits
+2.4.4–2.6.x and rejects 2.7.0. `./gui-experimental` now exports
+`./gui/plugin.toml`; `gui/init.ts` implements Settings > Offpeak, `/offpeak`
+composer slash command, remembered routed-chat registration against the chat's
+own server, and hold/resume toasts using the native `ui.*` nodes and Desktop
+services. Removed `src/gui.tsx`, `src/gui/*`, `vite.config.ts`, the Vite/Solid
+GUI build dependencies, and `dist/gui-experimental.cjs`. Added the server
+`command` RPC (reusing `src/commands.ts` via `runOffpeakCommand`) so Desktop
+does not duplicate parsing or policy. Updated README, ARCHITECTURE, DECISIONS,
+ROADMAP, RELEASING, SECURITY, CONTRIBUTING, docs, release notes, CI workflow,
+and tests.
+
+**Automated.** OpenCode **2.6.7**: `npm run lint`, `npm run typecheck`
+(including `gui/tsconfig.json` against the 2.6.7 Psychoscript contract 1.23
+types), `npm test` — **151 tests, 0 failures**, including the real fixture
+(CLI/Desktop peak behavior + shared `command` RPC), packed-install, real-TUI
+smoke/client, cancellation, recovery, and mocked-host Psychoscript GUI tests.
+`npm pack --dry-run` reported 82 files (168.1 kB); no legacy GUI bundle. Agent
+friendliness contract passed locally.
+
+**Live host validation.** Isolated OpenCode 2.6.7: `features.server=true`,
+`features.tui=true`, `features.gui=true`, GUI resolves to the Psychoscript
+manifest, `command` RPC works through the real `{ input }` / `{ output }`
+envelope, and a server started with `OPENCODE_CLIENT=acp` attributed an
+unregistered chat as `ownership: "acp"` following `defaults.acp` (and released
+to `protection: "OFF"` after `/offpeak acp off`). OpenCode **2.5.1** (extracted
+to `/tmp/opencode/opencode-2.5.1` only): packed real-TUI smoke passed and the
+shared `command` RPC worked; no host binary upgrade was performed because the
+installed CLI was already 2.6.7.
+
+**CI and release.** PR **#34** (`fix/opencode-2.6-compat`), CI run
+**52062886478**: ubuntu-latest and macos-latest both passed. Merge commit/tag
+target `942d3f3655771fcd12db204751d817d6104bdee0`; tag `v0.6.0`; release asset
+`opencode-offpeak-0.6.0.tgz` (168099 bytes, SHA-256
+`6383f72326cc196301796ba1aa337abb86680a19b88b20bb82651f1092d22597`), built
+from `npm ci && npm run compile && npm pack` on `main`. Open issues #31 and #33
+were closed with resolution comments; no open issues or PRs remain.
+
+**Deployment.** Backed up `/root/.config/opencode/opencode.json` to
+`opencode.json.bak-1798349422-pre-v0.6.0`, changed the plugin pin from `#v0.5.2`
+to `#v0.6.0`, and ran supported `opencode reload`. `opencode plugin list`
+reports `opencode-offpeak 942d3f3 #v0.6.0`; `/api/plugin` reports
+`features {server:true, tui:true, gui:true}` and `state.status="active"`.
+The cache folder contains `gui/plugin.toml`, `gui/init.ts`, `gui/tsconfig.json`
+and no legacy `dist/gui-experimental.cjs`. Live RPC `command` and `control`
+return valid envelopes; existing user protection settings (CLI OFF / Desktop
+OFF / ACP ON) were not changed.
+
+**Shared handoff.**
+`/root/mcp-shared/chatgpt/opencode-offpeak/opencode-2.6.7-gui-acp-release-2026-12-27/HANDOFF.md`
+
+**Residual limitations / user action.**
+
+- The macOS Desktop app's own `opencode.json(c)` must be changed to
+  `git+https://github.com/lutzkind/opencode-offpeak.git#v0.6.0` (or install via
+  `opencode plugin add ...#v0.6.0`), then Desktop must be fully restarted;
+  this host cannot update a remote macOS install. Desktop 2.6.0+ is required,
+  and the first run asks to enable the plugin and approve its `server-rpc`
+  capability. Check **Settings > Extensions > Plugins** for switch/Reload, then
+  **Settings > Offpeak**.
+- Desktop 2.5.x used the retired Electron plugin format and cannot load this
+  Psychoscript GUI; its CLI/TUI works on 2.5.x. OpenCode 2.6 ignores the old
+  `dist/gui-experimental.cjs` bundle.
+- No macOS Desktop window exists on this host; GUI behavior is validated
+  through the 2.6.7 `gui-experimental` contract declarations, the mocked
+  Psychoscript-host tests, the shared RPC contract, and live server
+  `features.gui=true` / manifest inspection rather than driving the app window.
+
+
 ## 2026-12-02 OpenCode 2.4.3 compatibility and host upgrade (`v0.5.2`)
 
 **Trigger.** The host CLI was on OpenCode **2.4.1** while **2.4.3** was the
