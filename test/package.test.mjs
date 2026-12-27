@@ -14,12 +14,25 @@ test("package root, TUI, and Desktop GUI subpaths match the v2 plugin layout", a
   assert.equal(manifest.exports["./tui"].import, "./dist/tui.js");
   assert.ok(manifest.files.includes("index.ts"));
   assert.ok(manifest.files.includes("tui.ts"));
-  assert.equal(manifest.dependencies["@opencode/plugin"], "2.4.3");
-  assert.equal(manifest.exports["./gui-experimental"], "./dist/gui-experimental.cjs");
+  assert.equal(manifest.dependencies["@opencode/plugin"], "2.6.7");
+  assert.equal(manifest.exports["./gui-experimental"], "./gui/plugin.toml");
   assert.ok(manifest.files.includes("dist"));
-  // The GUI bundle is committed because the git-tag installer does not run a
-  // build; a bare tag install must still resolve Desktop's ./gui-experimental.
-  await access(path.join(root, "dist", "gui-experimental.cjs"));
+  assert.ok(manifest.files.includes("gui"));
+  // OpenCode Desktop 2.6 loads the Psychoscript GUI folder directly from the
+  // package; it has no build artifact and needs no compiled bundle.
+  await access(path.join(root, "gui", "plugin.toml"));
+  await access(path.join(root, "gui", "init.ts"));
+  await access(path.join(root, "gui", "tsconfig.json"));
+  const guiManifest = await readFile(path.join(root, "gui", "plugin.toml"), "utf8");
+  assert.match(guiManifest, /^id = "opencode-offpeak"$/m);
+  assert.match(
+    guiManifest,
+    new RegExp(`^version = "${manifest.version.replaceAll(".", "\\.")}"$`, "m"),
+  );
+  assert.match(guiManifest, /^contract = "1\.22"$/m);
+  assert.match(guiManifest, /^entry = "init\.ts"$/m);
+  assert.match(guiManifest, /^capabilities = \["server-rpc"\]$/m);
+  await assert.rejects(access(path.join(root, "dist", "gui-experimental.cjs")));
   assert.match(await readFile(path.join(root, "index.ts"), "utf8"), /src\/server\.ts/);
   assert.match(await readFile(path.join(root, "tui.ts"), "utf8"), /src\/tui\.ts/);
 

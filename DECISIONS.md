@@ -1,5 +1,73 @@
 # Decisions
 
+## 2026-12-27: OpenCode 2.6.7 and the Psychoscript Desktop GUI (v0.6.0)
+
+OpenCode published 2.4.4–2.6.7 after v0.5.2. OpenCode 2.5.0 (2026-12-09)
+and 2.5.1 landed inside the previously declared range's next minor, so the
+`<2.5.0` guard rejected them before setup (issue #33). Their plugin
+declarations are additive: `experimental.push`, an optional `response` on HTTP
+request events, `session.form`, and the TUI inline-math renderer; the hooks and
+RPC/storage surfaces this plugin uses did not change.
+
+OpenCode 2.6.0 (2026-12-17) replaced the Electron Desktop with the native Rune
+app and introduced Psychoscript GUI plugins (`plugin.toml` plus source read
+directly by Desktop). OpenCode 2.6 no longer loads legacy Electron `.cjs`
+bundles built with `@opencode/plugin/gui`, and the 2.6.7 SDK no longer exports
+that GUI entrypoint. The old `dist/gui-experimental.cjs` could not load in the
+newest Mac app or CLI. OpenCode 2.6.7 (2026-12-22) is the newest release; its
+server/TUI plugin API keeps the signatures this plugin uses, and its Desktop
+contract is 1.23.
+
+PR #32 (`feat: add ACP client surface for headless ACP sessions`) was reviewed
+and merged: OpenCode's `opencode acp` command sets `OPENCODE_CLIENT=acp` and
+starts a dedicated server, so `context.app.name === "acp"` reliably identifies
+unregistered sessions in that process without traffic heuristics. The merged
+change adds `defaults.acp`, `/offpeak acp on|off`, and a stored-document
+migration; verification found that its RPC `client-set` validation still
+rejected `acp`, so the server now accepts all three clients.
+
+Decision: widen the declared server/TUI range to `>=2.0.26 <2.7.0` (validated
+through 2.6.7), move the build dependency to `@opencode/plugin@2.6.7`, and
+rewrite the Desktop GUI as a self-contained Psychoscript folder
+(`gui/plugin.toml` + `gui/init.ts`, contract 1.22, capability `server-rpc`).
+The window half uses `Sessions.Routed`/`RoutedChanged` and remembered open-tab
+selection to target the chat's own server, `Server.RpcAsync` for `control` and
+a new server-side `command` method (reusing `src/commands.ts`, so the grammar
+stays single-sourced), `Server.OnEvent` for hold/resume toasts, and native
+`ui.*` nodes for Settings > Offpeak. The old Vite/Solid prebuilt bundle and
+its build dependencies are removed; Desktop 2.6.0+ is required for the GUI,
+and no legacy Electron dual-host mode is shipped because the vendor API
+explicitly has none.
+
+Rejected alternatives:
+
+- Keep only the legacy `.cjs` bundle. OpenCode Desktop 2.6 ignores it, so the
+  newest Mac app would have no settings page or slash command.
+- Try to ship both GUI formats behind one conditional export. The vendor
+  contract has no dual-host mode and 2.6 rejects non-manifest GUI entrypoints.
+- Duplicate the `/offpeak` parser and status formatter in the GUI folder. It
+  would drift from the TUI and put protection policy in a second place; the
+  server `command` RPC keeps one implementation.
+- Treat all unregistered ACP sessions as allowed or fold ACP into CLI/Desktop.
+  That would weaken fail-closed behavior or couple unrelated surfaces; ACP has
+  its own default and explicit registration still wins.
+
+Validation: full suite on OpenCode **2.6.7**: **151 tests, 0 failures**,
+including the real fixture, packed-install, shared command RPC, and real-TUI
+checks; `npm run lint`, `npm run typecheck` (including `gui/tsconfig.json`),
+`npm pack --dry-run`. A live isolated 2.6.7 server reported `features.server`,
+`features.tui`, and `features.gui` all true and served the `command` RPC
+through the same `{ input }` / `{ output }` envelope the Desktop host uses.
+OpenCode **2.5.1** passed the packed real-TUI smoke test and `command` RPC
+check, and a live 2.6.7 server with `OPENCODE_CLIENT=acp` attributed an
+unregistered chat to `acp` and followed `/offpeak acp off`.
+The host cannot run the macOS Desktop window; the GUI folder was typechecked
+against `@opencode/plugin@2.6.7`'s `gui-experimental` contract 1.23 types and
+exercised with a mocked Psychoscript host in `test/gui.test.mjs`. The Mac app
+must update its own plugin entry to `#v0.6.0` and approve the new
+`server-rpc` capability.
+
+
 ## 2026-12-09: ACP is a known process surface
 
 OpenCode's `acp` command sets `OPENCODE_CLIENT=acp` and starts a dedicated

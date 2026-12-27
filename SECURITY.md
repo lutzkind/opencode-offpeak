@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are developed on the latest release. Version 0.5.x supports OpenCode CLI `>=2.0.26 <2.5.0`.
+Security fixes are developed on the latest release. Version 0.6.x supports OpenCode CLI/TUI `>=2.0.26 <2.7.0` and the Psychoscript Desktop GUI on OpenCode Desktop 2.6.0+.
 
 ## Reporting a vulnerability
 
@@ -10,4 +10,4 @@ Please use GitHub's private **Report a vulnerability** feature for this reposito
 
 ## Data handling
 
-The plugin has no telemetry and makes no network requests of its own. It stores queue metadata using OpenCode plugin storage and writes its non-secret configuration locally. Prompts are sent only through the OpenCode session and provider selected by the user.
+The plugin has no telemetry and makes no network requests of its own. It stores protection settings and minimal recovery markers using OpenCode plugin storage and writes its non-secret pricing configuration locally. Prompts are sent only through the OpenCode session and provider selected by the user. The Desktop GUI folder requests only the `server-rpc` capability and communicates with the user-selected OpenCode server.

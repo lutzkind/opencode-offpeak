@@ -136,6 +136,10 @@ test("OpenCode v2 server and TUI entrypoints register the request gate and /offp
     );
   try {
     assert.equal(rpcDefinition.id, "opencode-offpeak");
+    assert.ok(rpcHandlers.control);
+    assert.ok(rpcHandlers.command);
+    assert.ok(rpcHandlers.pricing);
+    assert.ok(rpcHandlers.cancelHold);
     assert.deepEqual(Object.keys(rpcDefinition.events).sort(), ["hold", "resume"]);
     // The canonical, side-effect-free pricing classification exposed to other
     // plugins. It uses the same configured policy and never queues or holds.
@@ -341,6 +345,33 @@ test("OpenCode v2 server and TUI entrypoints register the request gate and /offp
       sessionID: "entrypoint-client",
     });
     assert.deepEqual(cliBackOn.client.defaults, { cli: "ON", desktop: "OFF", acp: "ON" });
+    // `/offpeak acp on|off` runs through the shared command RPC grammar and
+    // changes only the ACP default.
+    const acpOff = await rpcHandlers.command({
+      input: "acp off",
+      surface: "desktop",
+    });
+    assert.match(acpOff.text, /^ACP protection: OFF$/m);
+    assert.match(acpOff.text, /CLI protection: ON \(not modified\)/);
+    const afterAcpOff = await rpcHandlers.control({ action: "client" });
+    assert.deepEqual(afterAcpOff.client.defaults, { cli: "ON", desktop: "OFF", acp: "OFF" });
+    const commandStatus = await rpcHandlers.command({
+      input: "status",
+      surface: "desktop",
+      sessionID: "entrypoint-client",
+      providerID: "opencode-go",
+      modelID: "deepseek-v4.1-flash",
+    });
+    assert.match(commandStatus.text, /^CLI protection: ON$/m);
+    assert.match(commandStatus.text, /^ACP protection: OFF$/m);
+    const acpOn = await rpcHandlers.command({ input: "acp on", surface: "desktop" });
+    assert.match(acpOn.text, /^ACP protection: ON$/m);
+    const afterAcpOn = await rpcHandlers.control({ action: "client" });
+    assert.deepEqual(afterAcpOn.client.defaults, { cli: "ON", desktop: "OFF", acp: "ON" });
+    await assert.rejects(
+      rpcHandlers.command({ input: "status", surface: "unknown" }),
+      /surface=cli\|desktop/,
+    );
     await rpcHandlers.control({
       action: "client-register",
       client: "cli",
@@ -585,7 +616,7 @@ test("both entrypoints reject unsupported OpenCode hosts with an actionable erro
       },
       rpc: { register: async () => ({ dispose: async () => undefined }) },
     });
-  }, /requires OpenCode >=2\.0\.26 <2\.5\.0; this server host runs 2\.0\.18\. Use an OpenCode release inside that range/);
+  }, /requires OpenCode >=2\.0\.26 <2\.7\.0; this server host runs 2\.0\.18\. Use an OpenCode release inside that range/);
   await assert.rejects(async () => {
     await tuiPlugin.setup({
       app: oldHost,
@@ -597,7 +628,7 @@ test("both entrypoints reject unsupported OpenCode hosts with an actionable erro
         toast: { show: () => undefined },
       },
     });
-  }, /requires OpenCode >=2\.0\.26 <2\.5\.0; this TUI host runs 2\.0\.18\. Use an OpenCode release inside that range/);
+  }, /requires OpenCode >=2\.0\.26 <2\.7\.0; this TUI host runs 2\.0\.18\. Use an OpenCode release inside that range/);
   await assert.rejects(async () => {
     await tuiPlugin.setup({
       app: undefined,

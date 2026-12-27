@@ -2,40 +2,51 @@
  * OpenCode host compatibility.
  *
  * The plugin is tested against the OpenCode v2 plugin API shipped with
- * OpenCode 2.0.26 through 2.4.0. Hosts before 2.0.26 activate TUI plugins
+ * OpenCode 2.0.26 through 2.6.7. Hosts before 2.0.26 activate TUI plugins
  * outside the Solid keymap provider owner, so `context.keymap.layer()` fails
  * with "Keymap.Provider is missing" even though the plugin follows the
- * documented API. OpenCode 2.1 changes the session/compaction payload schema
+ * documented API.
+ *
+ * OpenCode 2.1 changed the session/compaction payload schema
  * (`providerState` → `native`) but not the plugin hooks this plugin uses
- * (`model.request`, `http.request`, `retry`, session events, RPC). OpenCode
- * 2.2 leaves those hooks, the RPC channel, and the TUI surfaces used here
- * unchanged; the OpenTUI 0.7/0.8 changes apply to custom renderables, which
- * this plugin does not define. OpenCode 2.3 only adds plugin surfaces
- * (`session.fork`, `experimental.model.resolve`, `experimental.idle`,
- * artifacts, credentials, session instructions, event type filters, and a
- * deprecated `generate` alias); every hook, RPC channel, storage call, and
- * TUI surface this plugin uses keeps its 2.2 signature. OpenCode 2.3.1
- * enables background compaction by default; foreground and background
- * summaries prepare the same `compaction` model request, so the pre-model
- * hold and transport guard cover both. OpenCode 2.3.2 only narrows the
- * plugin `experimental.generate` surface, which this plugin does not use.
- * OpenCode 2.4 adds background-job and video surfaces, automations, GUI icon
- * declarations, and composer delivery modes; the only TUI context addition
- * is `job.list`, the model and transport request hooks are unchanged, and
- * this plugin registers no renderer affected by the OpenTUI 0.9.4 change.
- * OpenCode 2.4.1 adds plugin automation create/list/delete hooks and lowers
- * the OpenTUI peer floor again; neither is used here, and every surface this
- * plugin calls keeps its 2.4.0 signature. OpenCode 2.4.2 and 2.4.3 are patch
- * releases: the published plugin declarations add only a composer quote
- * wording change, a `submit` button variant, an `experimental.space.*` event
- * exclusion, and newer theme/OpenTUI build dependencies, so every hook, RPC
- * channel, storage call, and TUI surface this plugin uses keeps its 2.4.0
- * signature. All four lines are covered by the compatibility, packed-install,
- * and real-TUI suites, with 2.4.2 and 2.4.3 live-validated.
+ * (`model.request`, `http.request`, `retry`, session events, RPC). OpenCode 2.2
+ * left those hooks, the RPC channel, and the TUI surfaces used here unchanged;
+ * the OpenTUI 0.7/0.8 changes apply to custom renderables, which this plugin
+ * does not define. OpenCode 2.3 added plugin surfaces (`session.fork`,
+ * `experimental.model.resolve`, `experimental.idle`, artifacts, credentials,
+ * session instructions, event type filters, and a deprecated `generate` alias)
+ * while keeping every hook, RPC channel, storage call, and TUI surface this
+ * plugin uses. OpenCode 2.3.1 enabled background compaction by default;
+ * foreground and background summaries prepare the same `compaction` model
+ * request, so the pre-model hold and transport guard cover both. OpenCode 2.3.2
+ * narrowed the `experimental.generate` surface and added prompt caching, which
+ * this plugin does not use. OpenCode 2.4 added background jobs, video,
+ * automations, GUI icons, and composer delivery modes; 2.4.1 added plugin
+ * automation hooks; 2.4.2/2.4.3 changed GUI composer presentation and build
+ * dependencies; 2.4.4 added optional custom responses on `http.request`;
+ * 2.4.5/2.4.6 added MCP resilience, media handling, and fixes. None of those
+ * changed `model.request`, `http.request`, the experimental WebSocket hooks,
+ * `retry`, session events, storage, RPC, or `context.keymap.layer()`.
+ *
+ * OpenCode 2.5.0 and 2.5.1 tightened `plugin.use` policy matching and added
+ * additive plugin declarations (`experimental.push`, an optional `response` on
+ * HTTP request events, `session.form`, and the TUI inline-math renderer) while
+ * keeping the hooks and TUI surfaces this plugin uses unchanged. OpenCode 2.6.0
+ * replaced the Electron Desktop with the native Rune application and changed
+ * the Desktop extension format from a prebuilt Electron CommonJS bundle built
+ * with `@opencode/plugin/gui` to a Psychoscript folder declared by
+ * `gui/plugin.toml` plus source. The server and TUI plugin APIs this plugin uses
+ * keep their 2.4/2.5 signatures; 2.6.1 through 2.6.7 add and fix Desktop and
+ * server behavior without changing the `model.request`, `http.request`,
+ * WebSocket, `retry`, session event, storage, RPC, or TUI keymap contracts.
+ * The server and TUI entrypoints therefore support the full `>=2.0.26 <2.7.0`
+ * range, with 2.6.7 validated. The Desktop GUI entrypoint targets the new
+ * Psychoscript contract 1.22 and requires OpenCode Desktop 2.6.0 or newer.
+ *
  * Unsupported hosts must fail with this explicit compatibility error instead
  * of the confusing runtime failure.
  */
-export const SUPPORTED_OPENCODE_RANGE = ">=2.0.26 <2.5.0";
+export const SUPPORTED_OPENCODE_RANGE = ">=2.0.26 <2.7.0";
 
 const VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$/;
 
@@ -48,7 +59,7 @@ export function isSupportedOpenCodeVersion(version: string): boolean {
   const patch = Number(match[3]);
   if (major !== 2) return false;
   if (minor === 0) return patch >= 26;
-  return minor === 1 || minor === 2 || minor === 3 || minor === 4;
+  return minor >= 1 && minor <= 6;
 }
 
 /**

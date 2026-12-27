@@ -2,34 +2,36 @@
 
 ## Current public distribution
 
-`v0.5.2` is complete and publicly installable from its exact GitHub tag with OpenCode v2:
+`v0.6.0` is complete and publicly installable from its exact GitHub tag with OpenCode v2:
 
 ```sh
-opencode plugin add git+https://github.com/lutzkind/opencode-offpeak.git#v0.5.2
+opencode plugin add git+https://github.com/lutzkind/opencode-offpeak.git#v0.6.0
 ```
 
-`v0.1.0` through `v0.5.1` remain available at their own tags. `v0.5.2` is the
-canonical release: two independent persistent client globals (CLI and Desktop),
-one per-chat override (`on` / `off` / follow-global), no queue and no execution
-modes, and a process-wide settings wake so a protection change releases a held
-request from any OpenCode location. It keeps the native Desktop composer slash
-command, the committed `dist/gui-experimental.cjs` bundle for bare git-tag
-installs, background compaction and title recovery, and the read-only canonical
-`pricing` RPC consumed by `opencode-free-first` `peak-only`. The verified
-server/TUI range is `>=2.0.26 <2.5.0` and is validated through OpenCode 2.4.3.
+`v0.1.0` through `v0.5.2` remain available at their own tags. `v0.6.0` is the
+canonical release for OpenCode 2.6.7: it supports OpenCode CLI/TUI
+`>=2.0.26 <2.7.0` (including 2.5.x and 2.6.x), adds ACP Protection as a third
+client surface, and ships the Desktop GUI as a Psychoscript folder
+(`./gui-experimental` → `gui/plugin.toml` + `gui/init.ts`, contract 1.22,
+`server-rpc` capability) instead of the retired Electron `.cjs` bundle. The
+server/TUI validation covers the full deterministic suite, zero-paid-traffic
+CLI/Desktop peak fixtures, the real-TUI smoke and client tests, and a live
+isolated 2.6.7 server showing `features.server`, `features.tui`, and
+`features.gui` active.
 
-Desktop users must also list the same tag in Desktop's own
-`opencode.json(c)`; installing it only on the remote server enforces pricing
-there but does not deploy the local GUI. The Desktop app must be 2.3.0 or newer; this release validates its slash command and title APIs against 2.4.3 and the live Desktop/local server on 2.4.2. The validation covers the real
-packed-plugin TUI load and `/offpeak status` on both hosts, the packaged
-Desktop GUI bundle smoke test, the full deterministic suite, the
-zero-paid-traffic CLI/Desktop peak fixture run and real-TUI client test, and
-the live install. OpenCode officially accepts npm-compatible Git package
-specifications, including GitHub URLs and exact tags
-([plugin installation docs](https://opencode.ai/v2/docs/plugins)).
-This install path loads the server and TUI entrypoints; the same package supplies `./gui-experimental` to Desktop when Desktop lists it. npm publication is
-optional future distribution; npm login, 2FA, or registry publication is not
-required before this release can be installed or used.
+Desktop users must run OpenCode Desktop **2.6.0 or newer** and list the same tag
+in Desktop's own `opencode.json(c)`; installing it only on the remote server
+enforces pricing there but does not load the local GUI. On first run Desktop
+asks to enable the plugin and approve its `server-rpc` capability. Desktop 2.6
+ignores the legacy `dist/gui-experimental.cjs` bundle from earlier releases, so
+updating requires `#v0.6.0` on both the server and the Desktop config. The Mac
+app validation is based on the installed 2.6.7 `@opencode/plugin` Psychoscript
+declarations, the mocked-host GUI tests, and the shared RPC contract; this host
+cannot drive a live macOS Desktop window. OpenCode officially accepts
+npm-compatible Git package specifications, including GitHub URLs and exact tags
+([plugin installation docs](https://opencode.ai/v2/docs/plugins)). This install
+path loads the server and TUI entrypoints and ships the `gui/` folder for
+Desktop; npm publication is optional future distribution.
 
 ## Optional npm distribution
 
@@ -60,10 +62,10 @@ Do not create another package version or GitHub release merely to test the optio
 
 For a new release:
 
-1. Update `package.json` and `CHANGELOG.md` together.
-2. Run `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (which builds `dist/gui-experimental.cjs`), and `npm pack --dry-run`.
-3. Rebuild `dist/gui-experimental.cjs`, verify `git diff --exit-code -- dist/gui-experimental.cjs` after `npm run compile`, then commit the changed bundle with the source; CI enforces this.
+1. Update `package.json`, `gui/plugin.toml` (`version`), and `CHANGELOG.md` together.
+2. Run `npm ci`, `npm run lint`, `npm run typecheck` (includes `gui/tsconfig.json`), `npm test`, and `npm pack --dry-run`.
+3. Confirm `npm pack --dry-run` includes `gui/plugin.toml`, `gui/init.ts`, and `gui/tsconfig.json`, and does not include a legacy `dist/gui-experimental.cjs`.
 4. Merge the reviewed change to `main` and wait for application and repository-standard CI.
 5. Create a version tag matching `package.json` and publish its GitHub release with notes and the reviewed tarball.
-6. Verify the release tag, asset digest, installation through `opencode plugin add`, and `/offpeak status` in a clean OpenCode v2 configuration. For Desktop, verify `dist/gui-experimental.cjs` is present in the installed tag too.
+6. Verify the release tag, asset digest, installation through `opencode plugin add`, and `/offpeak status` in a clean OpenCode v2 configuration. For Desktop, verify the installed package resolves `./gui-experimental` to `gui/plugin.toml` and that Desktop 2.6+ asks for the `server-rpc` approval and loads Settings > Offpeak.
 7. If npm distribution has deliberately been bootstrapped, verify the trusted OIDC workflow and npm registry readback separately.

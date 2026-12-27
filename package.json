@@ -1,6 +1,6 @@
 {
   "name": "opencode-offpeak",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Hold peak-priced OpenCode requests until off-peak, with independent CLI and Desktop switches and a per-chat override.",
   "author": "Lutz Kind",
   "license": "MIT",
@@ -8,7 +8,7 @@
   "main": "./src/server.ts",
   "engines": {
     "node": ">=22",
-    "opencode": ">=2.0.26 <2.5.0"
+    "opencode": ">=2.0.26 <2.7.0"
   },
   "exports": {
     ".": {
@@ -34,12 +34,13 @@
       "types": "./dist/policy.d.ts",
       "import": "./dist/policy.js"
     },
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "types": "./dist/server.d.ts",
   "files": [
     "src",
     "dist",
+    "gui",
     "index.ts",
     "tui.ts",
     "docs",
@@ -53,13 +54,13 @@
     "ROADMAP.md"
   ],
   "scripts": {
-    "compile": "tsc -p tsconfig.build.json && npm run build:gui",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "biome check src test vite.config.ts",
+    "compile": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && npm run typecheck:gui",
+    "lint": "biome check src test gui/init.ts",
     "format": "biome format --write src test",
     "test": "npm run compile && node --test --test-force-exit --test-concurrency=1 test/*.test.mjs",
     "check": "npm run lint && npm run typecheck && npm test",
-    "build:gui": "vite build"
+    "typecheck:gui": "tsc --noEmit -p gui/tsconfig.json"
   },
   "keywords": [
     "opencode",
@@ -85,15 +86,13 @@
   },
   "homepage": "https://github.com/lutzkind/opencode-offpeak#readme",
   "dependencies": {
-    "@opencode/plugin": "2.4.3"
+    "@opencode/plugin": "2.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@types/node": "24.12.2",
     "solid-js": "1.9.12",
-    "typescript": "5.8.2",
-    "vite": "7.3.8",
-    "vite-plugin-solid": "2.11.16"
+    "typescript": "5.8.2"
   },
   "peerDependencies": {
     "solid-js": ">=1.9.0"

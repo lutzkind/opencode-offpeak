@@ -1,11 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-27
+
+### Changed
+
+- **OpenCode 2.6.7 compatibility and the new Desktop GUI format.** OpenCode
+  2.6.0 replaced the Electron Desktop with the native Rune app and replaced
+  prebuilt Electron `.cjs` GUI bundles with Psychoscript plugin folders
+  (`plugin.toml` plus source loaded directly by Desktop). `./gui-experimental`
+  now resolves to `./gui/plugin.toml`; `gui/init.ts` implements the settings
+  page, `/offpeak` composer command, routed-chat registration, and hold/resume
+  toasts against contract 1.22 (`server-rpc` capability, `Server.RpcAsync`,
+  `Server.OnEvent`, native `ui.*` nodes). The Vite/Solid GUI build and the
+  committed `dist/gui-experimental.cjs` bundle are removed. OpenCode Desktop
+  2.6.0+ is now required for the GUI; Desktop 2.6 no longer loads the legacy
+  Electron bundle.
+- **OpenCode 2.5.x and 2.6.x are admitted.** The declared range is now
+  `>=2.0.26 <2.7.0` (validated through 2.6.7), fixing the `<2.5.0` refusal that
+  blocked OpenCode 2.5.0/2.5.1 hosts (issue #33). The build dependency moves to
+  `@opencode/plugin@2.6.7`.
+- **Shared Desktop command RPC.** A `command` RPC method runs the existing
+  `src/commands.ts` parser/formatter on the server and returns `{ text }`, so
+  the Desktop slash command and TUI share one command implementation. Desktop
+  calls it through `Server.RpcAsync` using the session's own server and
+  directory.
 
 ### Added
 
 - **ACP Protection.** OpenCode's `acp` command sets `OPENCODE_CLIENT=acp` and
-  starts a dedicated server for the agent connection. The plugin now maps that
+  starts a dedicated server for the agent connection. The plugin maps that
   identity to a third client surface, so unregistered ACP sessions (Qt Creator,
   and other ACP clients) follow `defaults.acp` instead of remaining `UNKNOWN`.
   The default is ON, preserving the existing fail-closed behavior;
@@ -13,11 +36,24 @@
   document written before this change migrates its missing `acp` field to ON.
 - `/offpeak acp on|off`, an `ACP protection` line in `/offpeak status`, and ACP
   labels in the Desktop status helpers.
+- `client-set` now accepts all three client names (`cli`, `desktop`, `acp`);
+  the merged ACP change had missed the server validation branch.
 
 ### Validation
 
-- `npm run lint`, `npm run typecheck`, `npm test` (155 tests),
-  `npm pack --dry-run`.
+- Full suite on OpenCode **2.6.7**: **151 tests, 0 failures**, including the
+  real fixture, packed-install, shared command RPC, and real-TUI checks;
+  `npm run lint`, `npm run typecheck` (including `gui/tsconfig.json`), and
+  `npm pack --dry-run` pass.
+- A live isolated OpenCode 2.6.7 server reported `features.server=true`,
+  `features.tui=true`, `features.gui=true` and served the `command` RPC
+  through the real `{ input }` / `{ output }` envelope.
+- OpenCode **2.5.1** passed the packed real-TUI smoke test, served the
+  `command` RPC, and loaded the plugin with `features.server=true` and
+  `features.tui=true` (issue #33).
+- A live OpenCode **2.6.7** server with `OPENCODE_CLIENT=acp` reported an
+  unregistered chat as `ownership: "acp"`, following `defaults.acp`; after
+  `/offpeak acp off` the same chat switched to `protection: "OFF"`.
 
 ## 0.5.2 - 2026-12-02
 

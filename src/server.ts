@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin";
 import { processClientForApp } from "./client.js";
+import { runOffpeakCommand } from "./commands.js";
 import { assertSupportedOpenCode } from "./compat.js";
 import { ConfigRepository } from "./config.js";
 import { type EngineNotification, OffpeakEngine, type SessionDriver } from "./engine.js";
@@ -12,6 +13,8 @@ import {
 } from "./refused.js";
 import {
   OFFPEAK_RPC,
+  type OffpeakCommandRpcInput,
+  type OffpeakCommandRpcOutput,
   type OffpeakPricingOutput,
   type OffpeakRpcInput,
   type OffpeakRpcOutput,
@@ -222,110 +225,143 @@ export default Plugin.define({
         if (!eventAbort.signal.aborted) console.error("[opencode-offpeak]", error);
       }
     })();
-    const rpc = await context.rpc.register(OFFPEAK_RPC, {
-      control: async (rawInput: unknown): Promise<OffpeakRpcOutput> => {
-        const input = rawInput as OffpeakRpcInput;
-        switch (input.action) {
-          // Deprecated automation aliases from v0.4.x. v0.5.0 has no
-          // installation-wide enable switch, so they now mean "protect this
-          // surface" (CLI by default) instead of "start/stop the queue".
-          case "on":
-          case "off": {
-            const client = input.client?.trim();
-            const target = client === "desktop" ? "desktop" : "cli";
-            await engine.setClientProtection(target, input.action === "off" ? "off" : "on");
-            const sessionID = input.sessionID?.trim();
-            return { client: await engine.clientStatus(sessionID ? { sessionID } : {}) };
-          }
-          case "session-set": {
-            const sessionID = input.sessionID?.trim();
-            const protection = input.protection?.trim().toLowerCase();
-            if (!sessionID) {
-              throw new Error(
-                "No current OpenCode session is focused. Open a chat before changing its off-peak protection.",
-              );
-            }
-            if (protection !== "on" && protection !== "off" && protection !== "auto") {
-              throw new Error("Usage: /offpeak chat on|off|auto");
-            }
-            const state = await engine.setSessionProtection(sessionID, protection);
-            void engine.pruneSessionProtections().catch(() => undefined);
-            return { state, client: await engine.clientStatus({ sessionID }) };
-          }
-          // v0.4.x command aliases. `session-on` used to mean "follow the
-          // global"; in v0.5.0 it explicitly forces protection on, which is the
-          // behavior users intended when a client global was off.
-          case "session-on":
-          case "session-off": {
-            const sessionID = input.sessionID?.trim();
-            if (!sessionID) {
-              throw new Error(
-                "No current OpenCode session is focused. Open a chat before changing its off-peak protection.",
-              );
-            }
-            const state = await engine.setSessionProtection(
-              sessionID,
-              input.action === "session-off" ? "off" : "on",
-            );
-            void engine.pruneSessionProtections().catch(() => undefined);
-            return {
-              state,
-              message:
-                state === "OFF"
-                  ? "Session off-peak protection disabled. This chat may use verified peak-priced inference."
-                  : "Session off-peak protection enabled. Peak-priced requests wait for off-peak.",
-              client: await engine.clientStatus({ sessionID }),
-            };
-          }
-          case "client": {
-            // Read-only client defaults plus the effective state of the
-            // focused session. Never guesses a client from IP, User-Agent, or
-            // an environment variable.
-            const sessionID = input.sessionID?.trim();
-            return {
-              client: await engine.clientStatus(sessionID ? { sessionID } : {}),
-            };
-          }
-          case "client-set": {
-            const client = input.client?.trim();
-            const protection = input.protection?.trim().toLowerCase();
-            if (client !== "cli" && client !== "desktop") {
-              throw new Error("Usage: /offpeak cli on|off or /offpeak desktop on|off");
-            }
-            if (protection !== "on" && protection !== "off") {
-              throw new Error("Protection must be on or off.");
-            }
-            await engine.setClientProtection(client, protection);
-            void engine.pruneSessionProtections().catch(() => undefined);
-            // Return the public state of the same session, when supplied, so
-            // the writer sees the effective result instead of guessing it.
-            const sessionID = input.sessionID?.trim();
-            return { client: await engine.clientStatus(sessionID ? { sessionID } : {}) };
-          }
-          case "client-register": {
-            const client = input.client?.trim();
-            const sessionID = input.sessionID?.trim();
-            if (client !== "cli" && client !== "desktop") {
-              throw new Error("client-register requires client=cli|desktop.");
-            }
-            if (!sessionID) throw new Error("client-register requires a sessionID.");
-            const status = await engine.registerSessionClient(sessionID, client);
-            return { client: status };
-          }
-          case "status":
-          case "pricing": {
-            const status = await engine.status({
-              ...(input.providerID ? { providerID: input.providerID } : {}),
-              ...(input.modelID ? { modelID: input.modelID } : {}),
-              ...(input.sessionID?.trim() ? { sessionID: input.sessionID.trim() } : {}),
-            });
-            return { status: status as unknown as Record<string, unknown> };
-          }
-          default:
-            throw new Error(
-              "Usage: /offpeak status | /offpeak on | /offpeak off | /offpeak chat on|off|auto | /offpeak cli on|off | /offpeak desktop on|off",
-            );
+    const handleControl = async (rawInput: unknown): Promise<OffpeakRpcOutput> => {
+      const input = rawInput as OffpeakRpcInput;
+      switch (input.action) {
+        // Deprecated automation aliases from v0.4.x. v0.5.0 has no
+        // installation-wide enable switch, so they now mean "protect this
+        // surface" (CLI by default) instead of "start/stop the queue".
+        case "on":
+        case "off": {
+          const client = input.client?.trim();
+          const target = client === "desktop" ? "desktop" : client === "acp" ? "acp" : "cli";
+          await engine.setClientProtection(target, input.action === "off" ? "off" : "on");
+          const sessionID = input.sessionID?.trim();
+          return { client: await engine.clientStatus(sessionID ? { sessionID } : {}) };
         }
+        case "session-set": {
+          const sessionID = input.sessionID?.trim();
+          const protection = input.protection?.trim().toLowerCase();
+          if (!sessionID) {
+            throw new Error(
+              "No current OpenCode session is focused. Open a chat before changing its off-peak protection.",
+            );
+          }
+          if (protection !== "on" && protection !== "off" && protection !== "auto") {
+            throw new Error("Usage: /offpeak chat on|off|auto");
+          }
+          const state = await engine.setSessionProtection(sessionID, protection);
+          void engine.pruneSessionProtections().catch(() => undefined);
+          return { state, client: await engine.clientStatus({ sessionID }) };
+        }
+        // v0.4.x command aliases. `session-on` used to mean "follow the
+        // global"; in v0.5.0 it explicitly forces protection on, which is the
+        // behavior users intended when a client global was off.
+        case "session-on":
+        case "session-off": {
+          const sessionID = input.sessionID?.trim();
+          if (!sessionID) {
+            throw new Error(
+              "No current OpenCode session is focused. Open a chat before changing its off-peak protection.",
+            );
+          }
+          const state = await engine.setSessionProtection(
+            sessionID,
+            input.action === "session-off" ? "off" : "on",
+          );
+          void engine.pruneSessionProtections().catch(() => undefined);
+          return {
+            state,
+            message:
+              state === "OFF"
+                ? "Session off-peak protection disabled. This chat may use verified peak-priced inference."
+                : "Session off-peak protection enabled. Peak-priced requests wait for off-peak.",
+            client: await engine.clientStatus({ sessionID }),
+          };
+        }
+        case "client": {
+          // Read-only client defaults plus the effective state of the
+          // focused session. Never guesses a client from IP, User-Agent, or
+          // an environment variable.
+          const sessionID = input.sessionID?.trim();
+          return {
+            client: await engine.clientStatus(sessionID ? { sessionID } : {}),
+          };
+        }
+        case "client-set": {
+          const client = input.client?.trim();
+          const protection = input.protection?.trim().toLowerCase();
+          if (client !== "cli" && client !== "desktop" && client !== "acp") {
+            throw new Error(
+              "Usage: /offpeak cli on|off, /offpeak desktop on|off, or /offpeak acp on|off",
+            );
+          }
+          if (protection !== "on" && protection !== "off") {
+            throw new Error("Protection must be on or off.");
+          }
+          await engine.setClientProtection(client, protection);
+          void engine.pruneSessionProtections().catch(() => undefined);
+          // Return the public state of the same session, when supplied, so
+          // the writer sees the effective result instead of guessing it.
+          const sessionID = input.sessionID?.trim();
+          return { client: await engine.clientStatus(sessionID ? { sessionID } : {}) };
+        }
+        case "client-register": {
+          const client = input.client?.trim();
+          const sessionID = input.sessionID?.trim();
+          if (client !== "cli" && client !== "desktop") {
+            throw new Error("client-register requires client=cli|desktop.");
+          }
+          if (!sessionID) throw new Error("client-register requires a sessionID.");
+          const status = await engine.registerSessionClient(sessionID, client);
+          return { client: status };
+        }
+        case "status":
+        case "pricing": {
+          const status = await engine.status({
+            ...(input.providerID ? { providerID: input.providerID } : {}),
+            ...(input.modelID ? { modelID: input.modelID } : {}),
+            ...(input.sessionID?.trim() ? { sessionID: input.sessionID.trim() } : {}),
+          });
+          return { status: status as unknown as Record<string, unknown> };
+        }
+        default:
+          throw new Error(
+            "Usage: /offpeak status | /offpeak on | /offpeak off | /offpeak chat on|off|auto | /offpeak cli on|off | /offpeak desktop on|off | /offpeak acp on|off",
+          );
+      }
+    };
+    const rpc = await context.rpc.register(OFFPEAK_RPC, {
+      control: handleControl,
+      command: async (rawInput: unknown): Promise<OffpeakCommandRpcOutput> => {
+        const input = rawInput as Partial<OffpeakCommandRpcInput>;
+        const rawInputText = typeof input.input === "string" ? input.input : "";
+        const surface =
+          input.surface === "cli" || input.surface === "desktop" ? input.surface : undefined;
+        if (!surface) throw new Error("command requires surface=cli|desktop.");
+        const sessionID =
+          typeof input.sessionID === "string" && input.sessionID.trim()
+            ? input.sessionID.trim()
+            : undefined;
+        const providerID =
+          typeof input.providerID === "string" && input.providerID.trim()
+            ? input.providerID.trim()
+            : undefined;
+        const modelID =
+          typeof input.modelID === "string" && input.modelID.trim()
+            ? input.modelID.trim()
+            : undefined;
+        const result = await runOffpeakCommand(
+          { control: (controlInput) => handleControl(controlInput) },
+          rawInputText,
+          {
+            surface,
+            ...(sessionID ? { sessionID } : {}),
+            ...(providerID ? { providerID } : {}),
+            ...(modelID ? { modelID } : {}),
+          },
+        );
+        return { text: result.text };
       },
       pricing: async (rawInput: unknown): Promise<OffpeakPricingOutput> => {
         const input = rawInput as { providerID?: unknown; modelID?: unknown };

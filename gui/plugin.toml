@@ -1,0 +1,10 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "opencode-offpeak"
+name = "OpenCode Offpeak"
+version = "0.6.0"
+contract = "1.22"
+description = "Hold peak-priced OpenCode requests until off-peak, with independent CLI and Desktop switches and a per-chat override."
+entry = "init.ts"
+capabilities = ["server-rpc"]
+license = "MIT"
+homepage = "https://github.com/lutzkind/opencode-offpeak#readme"

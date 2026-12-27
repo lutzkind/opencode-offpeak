@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import * as Host from "@opencode/plugin/host";
 
 const exec = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");
@@ -30,11 +31,11 @@ test("a clean packed install loads both entrypoints and keeps the manifest contr
     const packageRoot = path.join(extract, "package");
     const installed = JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8"));
     assert.equal(installed.version, manifest.version);
-    assert.equal(installed.engines.opencode, ">=2.0.26 <2.5.0");
+    assert.equal(installed.engines.opencode, ">=2.0.26 <2.7.0");
     assert.equal(installed.engines.node, ">=22");
     assert.equal(installed.main, "./src/server.ts");
     assert.equal(installed.exports["./tui"].bun, "./tui.ts");
-    assert.equal(installed.exports["./gui-experimental"], "./dist/gui-experimental.cjs");
+    assert.equal(installed.exports["./gui-experimental"], "./gui/plugin.toml");
 
     // Load the packed artifacts the way a consumer resolves them, with the
     // package's declared runtime dependency available.
@@ -55,11 +56,23 @@ test("a clean packed install loads both entrypoints and keeps the manifest contr
     assert.equal(tui.default.id, "opencode-offpeak");
     assert.equal(typeof server.default.setup, "function");
     assert.equal(typeof tui.default.setup, "function");
-    const guiBundle = await readFile(
-      path.join(consumer, "opencode-offpeak", "dist", "gui-experimental.cjs"),
+    // OpenCode 2.6 resolves the Psychoscript GUI entrypoint to the manifest
+    // folder in the packed package, and ships its source for Desktop to load.
+    const resolved = Host.resolve({ directory: path.join(consumer, "opencode-offpeak") });
+    assert.equal(resolved.gui?.format, "psychoscript");
+    assert.match(resolved.gui?.manifest ?? "", /\/gui\/plugin\.toml$/);
+    assert.equal(resolved.guiError, undefined);
+    const guiSource = await readFile(
+      path.join(consumer, "opencode-offpeak", "gui", "init.ts"),
       "utf8",
     );
-    assert.match(guiBundle, /@opencode\/plugin\/gui/);
+    assert.match(guiSource, /plugin\.defineWindow/);
+    assert.match(guiSource, /Server\.RpcAsync/);
+    const guiManifest = await readFile(
+      path.join(consumer, "opencode-offpeak", "gui", "plugin.toml"),
+      "utf8",
+    );
+    assert.match(guiManifest, /^id = "opencode-offpeak"$/m);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
