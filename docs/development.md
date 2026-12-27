@@ -3,11 +3,11 @@
 ## Requirements
 
 - Node.js 22 or newer for the TypeScript/build/test toolchain.
-- OpenCode CLI `>=2.0.26 <2.5.0` for runtime integration.
-- OpenCode Desktop 2.3.0+ for GUI runtime integration.
+- OpenCode CLI/TUI `>=2.0.26 <2.7.0` for runtime integration (validated through 2.6.7).
+- OpenCode Desktop 2.6.0+ for GUI runtime integration (Psychoscript GUI contract 1.22; validated against the 2.6.7 SDK).
 - npm for install/build/pack checks.
 
-The build dependency is `@opencode/plugin@2.4.3`, the SDK of the newest validated host; the Desktop GUI SDK and its Vite preset exist from 2.3.0. The declared runtime range remains the tested server/TUI range `>=2.0.26 <2.5.0`; the hooks, RPC, storage, and TUI surfaces used by those entrypoints are unchanged from 2.0.26, and the packed plugin is still smoke-tested on the minimum host. The GUI entrypoint is one prebuilt CommonJS bundle; the server and TUI entrypoints continue to load from TypeScript source in Git installs.
+The build dependency is `@opencode/plugin@2.6.7`, the SDK of the newest validated host. Server and TUI entrypoints continue to load from TypeScript source in Git installs and compile to `dist/` for Node package checks. The Desktop GUI is a Psychoscript folder (`gui/plugin.toml` + `gui/init.ts`) that OpenCode Desktop 2.6 reads directly; it is not compiled or bundled by this repository.
 
 ## Commands
 
@@ -19,27 +19,26 @@ npm test
 npm pack --dry-run
 ```
 
-`npm test` compiles TypeScript, builds `dist/gui-experimental.cjs` with Vite, and runs Node's built-in test runner with files serialized (`--test-concurrency=1`). The real fixture and TUI tests use real time and CPU; running them beside the deterministic timer tests starves the latter on a loaded host. Serial execution keeps the suite reliable without weakening any assertion. Pricing and recovery tests use deterministic timestamps, fake sessions, and local temporary storage. Boundary-wait tests additionally use a manual clock whose timers fire only when the test advances time, proving releases come from the scheduled pricing transition. They do not make provider requests or require API credentials.
+`npm test` compiles the server/TUI TypeScript and runs Node's built-in test runner with files serialized (`--test-concurrency=1`). `npm run typecheck` checks both the repository TS config and `gui/tsconfig.json` against `@opencode/plugin/gui-experimental/tsconfig.json`. The real fixture and TUI tests use real time and CPU; running them beside the deterministic timer tests starves the latter on a loaded host. Serial execution keeps the suite reliable without weakening any assertion. Pricing and recovery tests use deterministic timestamps, fake sessions, and local temporary storage. Boundary-wait tests additionally use a manual clock whose timers fire only when the test advances time, proving releases come from the scheduled pricing transition. They do not make provider requests or require API credentials.
 
-The GUI bundle is built from `src/gui.tsx` by the official `@opencode/plugin/gui/vite` preset (`vite.config.ts`). It must remain one CommonJS file with only the app-provided shared modules external. `test/gui.test.mjs` loads the actual packaged bundle and exercises its setup with fake GUI contexts; it proves that registration, settings, slash commands, and hold/resume toasts target the routed session's server rather than the Desktop sidecar, and that real/untitled/renamed session labels come from the canonical desktop data store. A real Desktop runtime is not available on this host, so Desktop end-to-end behavior is validated through the installed 2.4.3 GUI SDK, the shared RPC contract, and the packaged bundle, not a live Electron window.
+`test/gui.test.mjs` transpiles the actual `gui/init.ts` source with TypeScript and runs its `plugin.defineWindow` setup against a mocked Psychoscript host. It verifies the manifest/export contract, Settings > Offpeak rendering and RPC targeting (including remembered chats after Settings clears the routed session and no-chat fallback), the `/offpeak` command RPC, and hold/resume event toasts with the Desktop `Server.RpcAsync` `{ output }` envelope and second-based toast durations. A real Desktop window is not available on this host, so Desktop end-to-end behavior is validated through the installed 2.6.7 GUI SDK declarations, the shared RPC contract, and the source-level host mock, not a live Desktop process.
 
-The suite includes a real OpenCode v2 TUI smoke test (`test/tui-smoke.test.mjs`) and a real TUI client test (`test/tui-client.test.mjs`). When the `opencode` CLI and `tmux` are on `PATH`, it packs the repository, loads the packed package into an isolated OpenCode configuration with `--standalone`, asserts the plugin reconciliation has no `Keymap.Provider is missing` failure, and drives `/offpeak status` in the live TUI. Without those prerequisites the test skips; set `OPENCODE_OFFPEAK_OPENCODE_BIN` to point at a specific OpenCode binary. The smoke test never contacts a model provider and never touches the user's OpenCode configuration.
+The suite includes a real OpenCode v2 TUI smoke test (`test/tui-smoke.test.mjs`), a real TUI client test (`test/tui-client.test.mjs`), and a real server fixture test (`test/integration-client.test.mjs`). When the `opencode` CLI and `tmux` are on `PATH`, they pack or load the repository into an isolated OpenCode configuration, assert the plugin is active with no `Keymap.Provider is missing` failure, and drive `/offpeak status` and RPC checks. Without those prerequisites the TUI tests skip; set `OPENCODE_OFFPEAK_OPENCODE_BIN` to point at a specific OpenCode binary. The tests never contact a real provider and never touch the user's OpenCode configuration.
 
 ## Package layout
 
-- `src/server.ts`: package root/server plugin and session hooks.
-- `src/commands.ts`: the single `/offpeak` grammar and output implementation shared by the TUI and Desktop.
+- `src/server.ts`: package root/server plugin, session hooks, and RPC handlers (`control`, `command`, `pricing`, `cancelHold`, events).
+- `src/commands.ts`: the single `/offpeak` grammar and output implementation shared by the TUI and the server `command` RPC used by Desktop.
 - `src/tui.ts`: `./tui` v2 slash-command entrypoint, CLI session registration, and RPC client.
-- `src/gui.tsx` and `src/gui/`: `./gui-experimental` Desktop entrypoint, native settings page, composer slash command, hold/resume toasts, real session-title resolution, and server-targeting helpers.
+- `gui/plugin.toml`, `gui/init.ts`, `gui/tsconfig.json`: `./gui-experimental` Psychoscript Desktop plugin (OpenCode Desktop 2.6+). The window half registers Settings > Offpeak, the `/offpeak` slash command, routed Desktop chat registration, and hold/resume toasts; it stays self-contained inside `gui/` and calls the server through `Server.RpcAsync`.
+- `src/client.ts`: narrow mapping of OpenCode's dedicated `acp` app identity to the ACP process surface.
 - `src/compat.ts`: tested OpenCode range and the startup compatibility guard.
-- `src/engine.ts`: pricing guard, holds, recovery delivery, client globals, and per-chat settings.
-- `src/policy.ts`: generic pricing-policy type and the single built-in schedule definition.
+- `src/engine.ts`: pricing guard, holds, recovery delivery, client globals (CLI/Desktop/ACP), and per-chat settings.
+- `src/policy.ts`: generic pricing-policy type and the built-in schedule definitions.
 - `src/config.ts`: validated persistent config.
 - `src/store.ts`: versioned recovery, chat-setting, and client-default/ownership persistence plus synchronization primitives.
-- `src/rpc.ts`: portable JSON-schema RPC contract shared by the server, TUI, and GUI.
-- `src/gui/connection.ts`: pure server-selection and RPC helpers used by the GUI bundle and its tests.
-- `src/gui/settings.tsx`: native Solid settings page with the two-level Desktop/chat controls.
+- `src/rpc.ts`: portable JSON-schema RPC contract shared by the server, TUI, and Desktop GUI.
 
-The repository includes both Bun-loadable TypeScript entrypoints and the compiled `dist/` output used by Node-based package checks. Git installs load the TypeScript sources through the `bun` export condition; npm tarballs include both forms.
+The repository includes Bun-loadable TypeScript entrypoints and compiled `dist/` output for Node package checks. Git installs load server/TUI through the `bun` export condition; Desktop resolves `./gui-experimental` to `gui/plugin.toml` and reads the folder files directly.
 
 Do not add test-only production hooks or contact a real paid model from automated tests.

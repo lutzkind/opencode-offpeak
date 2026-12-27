@@ -14,13 +14,9 @@
       "node"
     ],
     "outDir": "dist",
-    "rootDir": ".",
-    "jsx": "preserve",
-    "jsxImportSource": "solid-js"
+    "rootDir": "."
   },
   "include": [
-    "src/**/*.ts",
-    "src/**/*.tsx",
-    "vite.config.ts"
+    "src/**/*.ts"
   ]
 }

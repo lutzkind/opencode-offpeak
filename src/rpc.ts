@@ -75,6 +75,26 @@ export const OFFPEAK_RPC = {
       },
       output: object,
     },
+    /**
+     * Runs one `/offpeak` command with the same grammar and formatting as the
+     * TUI. The Desktop GUI calls this so its slash command does not duplicate
+     * the command parser or protection policy on the client side.
+     */
+    command: {
+      input: {
+        type: "object",
+        properties: {
+          input: { type: "string" },
+          surface: { type: "string" },
+          sessionID: { type: "string" },
+          providerID: { type: "string" },
+          modelID: { type: "string" },
+        },
+        required: ["input", "surface"],
+        additionalProperties: false,
+      },
+      output: object,
+    },
   },
   /**
    * Server-to-TUI notifications. They are published on OpenCode's event stream
@@ -161,6 +181,18 @@ export interface OffpeakClientStatus {
   defaults: { cli: "ON" | "OFF"; desktop: "ON" | "OFF"; acp: "ON" | "OFF" };
   session?: OffpeakClientSessionStatus;
   error?: string;
+}
+
+export interface OffpeakCommandRpcInput {
+  input: string;
+  surface: "cli" | "desktop";
+  sessionID?: string;
+  providerID?: string;
+  modelID?: string;
+}
+
+export interface OffpeakCommandRpcOutput {
+  text: string;
 }
 
 export interface OffpeakRpcOutput {

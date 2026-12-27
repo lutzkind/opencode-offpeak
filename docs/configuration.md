@@ -106,11 +106,16 @@ invalid configuration, and it is removed when the chat is deleted.
 5. A chat with neither registration nor a known process surface is protected
    (`ON`).
 
-## Migration from v0.5.2
+## Migration from v0.5.x
 
 - A `clients-v1` document written before the ACP surface has no `acp` field.
   It is read as `on`, so an existing installation keeps its previous
   fail-closed behavior until the user explicitly sets `/offpeak acp off`.
+- OpenCode Desktop 2.6 and newer no longer loads the old Electron
+  `dist/gui-experimental.cjs` bundle. Update the Desktop config entry to
+  `#v0.6.0` (or newer), restart Desktop, and approve the Psychoscript GUI
+  plugin and its `server-rpc` capability. The server/TUI entrypoints remain
+  installed through the same plugin entry.
 
 ## Migration from v0.4.x
 

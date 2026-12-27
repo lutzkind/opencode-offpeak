@@ -7,11 +7,15 @@
   authority for every pricing decision.
 - `./tui` registers `/offpeak`, registers the routed CLI chat's origin through
   typed RPC, and renders hold/resume toasts.
-- `./gui-experimental` is the Desktop GUI entrypoint (`src/gui.tsx` → one
-  prebuilt `dist/gui-experimental.cjs`). It contributes the native settings page,
-  the same `/offpeak` command as a composer slash command, a session-registration
-  effect, and hold/resume toasts. It calls the selected chat server's typed RPC
-  and never initializes the server engine.
+- `./gui-experimental` resolves to the Desktop Psychoscript folder
+  (`gui/plugin.toml` + `gui/init.ts`, contract 1.22, `server-rpc` capability).
+  OpenCode Desktop 2.6 loads that folder directly; there is no prebuilt
+  Electron CommonJS bundle. The window half contributes the native settings
+  page, the same `/offpeak` grammar as a composer slash command, a
+  session-registration observer, and hold/resume toasts. It calls
+  `Server.RpcAsync` on the selected chat's server and never initializes the
+  server engine. Only files inside `gui/` are read by Desktop, so the folder is
+  self-contained.
 
 There is no installation-wide enable switch, no execution mode, no background
 task queue, no daemon, database, scheduler, or provider proxy. OpenCode owns
@@ -43,7 +47,12 @@ each client extension observes the chat through its supported lifecycle API and
 registers that observation with the server that owns the chat:
 
 - TUI: `context.client.rpc(...)` registers the routed/active session as `cli`.
-- GUI: the selected session's `SessionRef.server.client` registers it as `desktop`.
+- GUI: `Sessions.Routed()` and `Sessions.RoutedChanged` observe the routed
+  Desktop chat; the window half calls `Server.RpcAsync` with explicit
+  `{ server, directory }` options so the registration reaches the session's own
+  server, remote included. It remembers the last routed chat while Settings is
+  open, using `Sessions.Get`, `Sessions.Open`, and active tab metadata to target
+  the same server from the settings page.
 - ACP: OpenCode's `acp` command sets `OPENCODE_CLIENT=acp` and starts a
   dedicated server for the agent connection. The plugin reads that identity as
   `context.app.name === "acp"` and uses it as the process surface for every
@@ -92,7 +101,7 @@ retrying into the provider. Non-retryable failures keep OpenCode's normal
 outcome. A chat with effective protection `OFF` keeps OpenCode's normal retry
 behavior.
 
-## Held-request cancellation
+## Held-request cancellation and RPC
 
 `cancelHold { sessionID }` lets a caller that owns a routing decision cancel a
 parked request without interrupting the session. The hold settles once:
@@ -106,6 +115,15 @@ provider failure, so the plugin does not register its own continuation for it.
 `pricing { providerID, modelID }` is the read-only canonical classification for
 other plugins (for example `opencode-free-first` `peak-only`). It has no queue,
 hold, timer, or persistence side effect.
+
+`command { input, surface, sessionID?, providerID?, modelID? }` runs the same
+`/offpeak` parser and formatter as the TUI on the server and returns
+`{ text }`. The Desktop GUI calls this method so the command grammar and
+protection policy exist in one place. `control` exposes the client/chat actions,
+and hold/resume notifications are published as `rpc.opencode-offpeak.hold` and
+`rpc.opencode-offpeak.resume` events on OpenCode's event stream. The TUI and
+Desktop post them as non-chat toasts; they never enter the session, the model
+context, or headless output.
 
 ## State and persistence
 
@@ -136,25 +154,37 @@ on start-up and explicit chat commands reaps only sessions that a supported
 
 ## Compatibility
 
-`package.json` declares `engines.opencode >=2.0.26 <2.5.0`. Both entrypoints
-check `context.app.version` at setup and refuse an unsupported host with an
-explicit error. The range has been validated at 2.0.26, 2.0.27, 2.0.30, 2.1.3,
-2.2.6, 2.3.0, 2.3.2, 2.4.0, 2.4.1, 2.4.2, and 2.4.3.
+`package.json` declares `engines.opencode >=2.0.26 <2.7.0` and builds against
+`@opencode/plugin@2.6.7`. The server and TUI entrypoints check
+`context.app.version` at setup and refuse an unsupported host with an explicit
+error. The range has been validated at 2.0.26, 2.0.27, 2.0.30, 2.1.3, 2.2.6,
+2.3.0, 2.3.2, 2.4.0, 2.4.1, 2.4.2, 2.4.3, 2.5.1 (live TUI/RPC), and 2.6.7
+(live suite, server RPC, ACP identity, and GUI manifest resolution).
 
-OpenCode 2.3 added plugin surfaces and deprecated `generate`; OpenCode 2.3.1
-enabled background compaction by default; 2.3.2 changed only
-`experimental.generate` and prompt caching; 2.4 added background jobs, video,
-automations, GUI icons, and composer delivery modes; 2.4.1 added plugin
-automation hooks and 2.4.2/2.4.3 only changed GUI composer presentation and
-their build dependencies. None of those changed
+OpenCode 2.4.4 added optional custom model responses on `http.request`;
+2.4.5/2.4.6 added MCP resilience, media handling, and fixes; 2.5.0/2.5.1
+tightened `plugin.use` matching and added additive plugin declarations
+(`experimental.push`, an optional `response` on HTTP request events,
+`session.form`, and the TUI inline-math renderer). None of those changed
 `model.request`, `http.request`, the experimental WebSocket hooks, `retry`,
-session events, storage, RPC, or `context.keymap.layer()`. The Desktop GUI SDK
-exists from 2.3.0; the GUI entrypoint is built against 2.4.3.
+session events, storage, RPC, or `context.keymap.layer()`.
+
+OpenCode 2.6.0 replaced the Electron Desktop with the native Rune application
+and changed the Desktop extension format from a prebuilt Electron CommonJS
+bundle built with `@opencode/plugin/gui` to a Psychoscript folder declared by
+`gui/plugin.toml`. OpenCode 2.6 no longer loads legacy `.cjs` bundles, so the
+GUI entrypoint is now a self-contained folder targeting Psychoscript contract
+1.22 (`server-rpc` capability, `plugin.defineWindow`, `ui.*` nodes,
+`Server.RpcAsync`, `Server.OnEvent`, and the `Sessions`/`Layout` host services).
+It requires OpenCode Desktop 2.6.0+ and is validated against the 2.6.7 GUI SDK
+(contract 1.23). Server and TUI surfaces keep their earlier signatures; 2.6.1
+through 2.6.7 add and fix Desktop and server behavior without changing them.
 
 ## Testing contract
 
 Tests use fixtures and a deterministic mock provider; they never incur provider
 charges or provoke a real free-tier limit. The suite covers policy evaluation,
-client globals, last-opener ownership, per-chat overrides in both directions,
-holds and releases, retry recovery, compaction/title recovery, cancellation,
-persistence, the packaged GUI bundle, and a packed real-TUI fixture run.
+client globals (CLI, Desktop, ACP), last-opener ownership, per-chat overrides in
+both directions, holds and releases, retry recovery, compaction/title recovery,
+cancellation, persistence, the packaged Psychoscript GUI manifest/source
+behavior, the shared command RPC, and a packed real-TUI fixture run.

@@ -1,689 +1,791 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import Module from "node:module";
 import path from "node:path";
 import test from "node:test";
-import * as gui from "@opencode/plugin/gui";
-import * as solid from "solid-js";
-import { createRoot } from "solid-js";
-import {
-  defaultServerID,
-  ensureSessionMetadata,
-  openSessions,
-  ownershipLabel,
-  peakInferencePermitted,
-  readClientStatus,
-  registerDesktopSession,
-  rememberRoutedSession,
-  resolveSessionTarget,
-  resolveTargetServer,
-  runDesktopOffpeakCommand,
-  serverOptions,
-  sessionDirectory,
-  sessionDisplayName,
-  sessionOverrideActive,
-  sessionProjectName,
-  sessionTitle,
-  setDesktopProtection,
-  setSessionProtection,
-  shortSessionID,
-  sourceLabel,
-} from "../dist/gui/connection.js";
-import serverPlugin from "../dist/server.js";
-import tuiPlugin from "../dist/tui.js";
+import ts from "typescript";
 
 const root = path.resolve(import.meta.dirname, "..");
-const bundlePath = path.join(root, "dist/gui-experimental.cjs");
+const guiManifestPath = path.join(root, "gui", "plugin.toml");
+const guiSourcePath = path.join(root, "gui", "init.ts");
 
-/**
- * The packaged GUI is CommonJS and requires the app's shared modules. Node's
- * default condition would give Solid's server build, which rejects the client
- * APIs at require time; the app provides the browser build. This loader gives
- * the bundle the real ESM GUI SDK and the minimal Solid web runtime its module
- * scope touches, so the actual packaged file can be loaded and its setup
- * exercised.
- */
-async function loadBundle() {
-  const web = {
-    template: () => ({ firstChild: {} }),
-    insert: () => undefined,
-    createComponent: () => undefined,
-    spread: () => undefined,
-    setAttribute: () => undefined,
-  };
-  const original = Module._load;
-  Module._load = function (request, ...rest) {
-    if (request === "@opencode/plugin/gui") return gui;
-    if (request === "solid-js") return solid;
-    if (request === "solid-js/web") return web;
-    return original.call(this, request, ...rest);
-  };
-  try {
-    const require = Module.createRequire(import.meta.url);
-    return require(bundlePath);
-  } finally {
-    Module._load = original;
-  }
-}
-
-function fakeClient(name, calls, result) {
-  return {
-    rpc(definition) {
-      calls.push({ server: name, definition: definition.id });
-      return {
-        control(input) {
-          calls.push({ server: name, action: input.action, input });
-          if (result instanceof Error) return Promise.reject(result);
-          if (typeof result === "function") return Promise.resolve(result(input));
-          return Promise.resolve(result);
-        },
-      };
-    },
-  };
-}
-
-function server(id, name, calls, result, data) {
-  return {
-    id,
-    name,
-    url: `http://${id}.invalid`,
-    client: fakeClient(id, calls, result),
-    connected: true,
-    builtin: id === "sidecar",
-    ...(data ? { data } : {}),
-  };
-}
-
-const statusResult = {
-  client: {
-    defaults: { cli: "ON", desktop: "OFF" },
-    session: {
-      sessionID: "ses_remote",
-      ownership: "desktop",
-      protection: "OFF",
-      source: "client-default",
-    },
+const guiSource = await readFile(guiSourcePath, "utf8");
+const guiJavaScript = ts.transpileModule(guiSource, {
+  compilerOptions: {
+    module: ts.ModuleKind.CommonJS,
+    target: ts.ScriptTarget.ES2021,
+    esModuleInterop: true,
   },
+}).outputText;
+
+const fakeTask = {
+  signal: new AbortController().signal,
+  spawn(callback, ...args) {
+    callback(...args);
+    return { cancel() {} };
+  },
+  defer(callback, ...args) {
+    queueMicrotask(() => callback(...args));
+    return { cancel() {} };
+  },
+  delay(seconds, callback, ...args) {
+    const timer = setTimeout(() => callback(...args), seconds * 1000);
+    return { cancel: () => clearTimeout(timer) };
+  },
+  async wait(seconds = 0) {
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+    return seconds;
+  },
+  cancel() {},
 };
 
-test("the packaged Desktop GUI loads and registers the settings page plus one slash command", async () => {
-  const bundle = await loadBundle();
-  assert.equal(typeof bundle.default?.setup, "function");
+function createSignal() {
+  let version = 0;
+  return {
+    Connect() {
+      return { Connected: true, Disconnect() {} };
+    },
+    Once() {
+      return { Connected: true, Disconnect() {} };
+    },
+    Wait() {
+      return Promise.resolve(undefined);
+    },
+    Fire() {
+      version += 1;
+    },
+    Version() {
+      return version;
+    },
+  };
+}
+
+function createUiMock() {
+  const node = (kind, props, children = [], control = undefined) => ({
+    kind,
+    props,
+    children,
+    ...(control !== undefined ? { control } : {}),
+  });
+  return {
+    col: (props, children) => node("col", props, children ?? []),
+    row: (props, children) => node("row", props, children ?? []),
+    settingsList: (props, rows) => node("settingsList", props, rows ?? []),
+    settingsRow: (props, control) => node("settingsRow", props, [], control),
+    switch: (props) => node("switch", props),
+    select: (props) => node("select", props),
+    button: (props) => node("button", props),
+    loader: (props) => node("loader", props),
+    text: (content, props) => node("text", props, [], content),
+    badge: (props) => node("badge", props),
+  };
+}
+
+function loadGuiPlugin() {
+  const ui = createUiMock();
+  const module = { exports: {} };
+  const requireMock = (id) => {
+    if (id === "@opencode/plugin") {
+      return { defineWindow: (setup) => ({ setup }) };
+    }
+    if (id === "@opencode/ui") return ui;
+    throw new Error(`Unexpected GUI plugin require: ${id}`);
+  };
+  new Function("require", "module", "exports", "task", guiJavaScript)(
+    requireMock,
+    module,
+    module.exports,
+    fakeTask,
+  );
+  return module.exports.default;
+}
+
+function ok(json) {
+  // Desktop's Server.RpcAsync returns the RPC HTTP response body unchanged:
+  // the method output is wrapped under `output`.
+  return {
+    ok: true,
+    status: 200,
+    json: { output: json },
+    text: typeof json === "string" ? json : JSON.stringify({ output: json }),
+  };
+}
+
+function fail(error, status = 500) {
+  return { ok: false, status, error, text: "" };
+}
+
+function session(id, serverId, directory, title) {
+  return { id, serverId, directory, title };
+}
+
+function createHost(options = {}) {
+  const {
+    routed = null,
+    open = [],
+    tabs = [],
+    servers = [{ key: "local", name: "Local", isLocal: true, current: true, state: "ready" }],
+    currentServer = "local",
+    route = { kind: "home" },
+    model = null,
+    rpc = async () => ok({}),
+  } = options;
+
+  const state = {
+    routed,
+    open: [...open],
+    tabs: [...tabs],
+    currentServer,
+    route,
+    model,
+    servers,
+  };
+  const sessionsByKey = new Map();
+  const addSession = (item) => {
+    if (item) sessionsByKey.set(`${item.serverId}\n${item.id}`, item);
+  };
+  if (routed) addSession(routed);
+  for (const item of open) addSession(item);
+
   const calls = [];
-  const remote = server("remote", "Remote", calls, statusResult);
-  const local = server("sidecar", "Local", calls, statusResult);
-  const session = { id: "ses_remote", key: "remote\nses_remote", pending: false, server: remote };
-  const additions = [];
-  const context = {
+  const commands = [];
+  const settingsPages = [];
+  const toasts = [];
+  const openedSettings = [];
+  const eventSubscriptions = [];
+  const eventCallbacks = [];
+  const signalCallbacks = {
+    routed: [],
+    changed: [],
+    route: [],
+    servers: [],
+    serverConnected: [],
+    disposing: [],
+  };
+
+  const Sessions = {
+    Routed: () => state.routed,
+    Get: (sessionId, serverId) =>
+      sessionsByKey.get(`${serverId}\n${sessionId}`) ??
+      state.open.find((item) => item.id === sessionId && item.serverId === serverId) ??
+      null,
+    Open: () => state.open,
+    RoutedChanged: {
+      Connect(callback) {
+        signalCallbacks.routed.push(callback);
+        return { Connected: true, Disconnect() {} };
+      },
+    },
+    Changed: {
+      Connect(callback) {
+        signalCallbacks.changed.push(callback);
+        return { Connected: true, Disconnect() {} };
+      },
+    },
+  };
+  const Tabs = { List: () => state.tabs };
+  const Server = {
+    async RpcAsync(rpcId, method, input, requestOptions = {}) {
+      calls.push({ rpcId, method, input, options: requestOptions });
+      return rpc(rpcId, method, input, requestOptions);
+    },
+    OnEvent(prefix, requestOptions) {
+      eventSubscriptions.push({ prefix, options: requestOptions });
+      return {
+        Connect(callback) {
+          eventCallbacks.push({ prefix, options: requestOptions, callback });
+          return { Connected: true, Disconnect() {} };
+        },
+        Once() {
+          return { Connected: true, Disconnect() {} };
+        },
+        Wait() {
+          return Promise.resolve([undefined]);
+        },
+      };
+    },
+    Connected: {
+      Connect(callback) {
+        signalCallbacks.serverConnected.push(callback);
+        return { Connected: true, Disconnect() {} };
+      },
+    },
+  };
+  const Servers = {
+    Current: () => state.currentServer,
+    List: () => state.servers,
+    Changed: {
+      Connect(callback) {
+        signalCallbacks.servers.push(callback);
+        return { Connected: true, Disconnect() {} };
+      },
+    },
+  };
+  const Composer = { Model: () => state.model };
+  const Layout = {
+    OpenSettings: (pageId) => {
+      openedSettings.push(pageId);
+    },
+  };
+  const Toast = {
+    Show: (spec) => {
+      toasts.push(spec);
+      return { Dismiss() {}, Update() {} };
+    },
+    Info: (title, description) => {
+      toasts.push({ title, description, variant: "default" });
+      return { Dismiss() {}, Update() {} };
+    },
+    Success: (title, description) => {
+      toasts.push({ title, description, variant: "success" });
+      return { Dismiss() {}, Update() {} };
+    },
+    Error: (title, description) => {
+      toasts.push({ title, description, variant: "error" });
+      return { Dismiss() {}, Update() {} };
+    },
+  };
+  const App = {
+    Route: () => state.route,
+    RouteChanged: {
+      Connect(callback) {
+        signalCallbacks.route.push(callback);
+        return { Connected: true, Disconnect() {} };
+      },
+    },
+  };
+  const services = {
+    Sessions,
+    Tabs,
+    Server,
+    Servers,
+    Composer,
+    Layout,
+    Toast,
+    App,
+  };
+  const ctx = {
     id: "opencode-offpeak",
-    sessions: { current: () => session },
-    servers: {
-      list: () => ["sidecar", "remote"],
-      get: (id) => (id === "remote" ? remote : id === "sidecar" ? local : undefined),
+    GetService: (name) => {
+      if (!(name in services)) throw new Error(`Unexpected service ${name}`);
+      return services[name];
     },
-    client: local.client,
-    add(registry, item) {
-      additions.push({ registry, item: typeof item === "function" ? item() : item });
-      return () => undefined;
+    CreateSignal: () => createSignal(),
+    AddCommand: (spec) => {
+      commands.push(spec);
+      return { Withdraw() {}, Refresh() {} };
     },
-    layout: { settings: (page) => calls.push({ settings: page }) },
-    ui: {},
+    AddSettingsPage: (spec) => {
+      settingsPages.push(spec);
+      return { Withdraw() {}, Refresh() {} };
+    },
+    Disposing: {
+      Connect(callback) {
+        signalCallbacks.disposing.push(callback);
+        return { Connected: true, Disconnect() {} };
+      },
+    },
   };
-  const dispose = createRoot((disposeRoot) => {
-    bundle.default.setup(context);
-    return disposeRoot;
-  });
-  try {
-    // The settings page has the native shape and only the Desktop setting.
-    const page = additions.find((entry) => entry.registry === gui.SettingsPage)?.item;
-    assert.ok(page);
-    assert.equal(page.id, "opencode-offpeak");
-    assert.equal(typeof page.render, "function");
-    const bundleSource = await readFile(bundlePath, "utf8");
-    assert.match(bundleSource, /Desktop Protection/);
-    assert.match(bundleSource, /Off-peak protection/);
-    assert.equal(
-      page.entries.find((entry) => entry.id === "desktop-protection")?.title,
-      "Desktop Protection",
-    );
-    assert.equal(
-      page.entries.find((entry) => entry.id === "chat-protection")?.title,
-      "Off-peak protection for this chat",
-    );
-    const commands = additions
-      .filter((entry) => entry.registry === gui.Command)
-      .map((entry) => entry.item);
-    const settingsCommand = commands.find((entry) => entry.id === "settings");
-    assert.ok(settingsCommand);
-    settingsCommand.run();
-    assert.deepEqual(calls.at(-1), { settings: "opencode-offpeak" });
-    const slashCommand = commands.find((entry) => entry.slash?.name === "offpeak");
-    assert.ok(slashCommand);
-    assert.equal(slashCommand.slash.arguments, true);
-    assert.equal(slashCommand.section, "session");
-    // Registration targets the routed session's remote server, never the
-    // Desktop sidecar that loaded the GUI.
-    assert.deepEqual(
-      calls.filter((call) => call.action === "client-register").map((call) => call.server),
-      ["remote"],
-    );
-    assert.equal(calls.find((call) => call.action === "client-register").input.client, "desktop");
-    // One settings page and exactly one slash command: no duplicate handler.
-    assert.equal(additions.filter((entry) => entry.registry === gui.Command).length, 2);
-    assert.equal(additions.filter((entry) => entry.registry === gui.SettingsPage).length, 1);
-  } finally {
-    dispose();
+
+  const plugin = loadGuiPlugin();
+  plugin.setup(ctx);
+
+  return {
+    ctx,
+    state,
+    calls,
+    commands,
+    settingsPages,
+    toasts,
+    openedSettings,
+    eventSubscriptions,
+    addSession,
+    emitRouted(next) {
+      state.routed = next;
+      if (next) {
+        addSession(next);
+        if (!state.open.some((item) => item.id === next.id && item.serverId === next.serverId)) {
+          state.open.push(next);
+        }
+      }
+      for (const callback of signalCallbacks.routed) callback(next ?? undefined);
+    },
+    emitSessionChanged(next) {
+      if (next) addSession(next);
+      for (const callback of signalCallbacks.changed) callback(next);
+    },
+    emitRoute(next) {
+      state.route = next;
+      for (const callback of signalCallbacks.route) callback(next);
+    },
+    emitServersChanged() {
+      for (const callback of signalCallbacks.servers) callback();
+    },
+    emitServerConnected(connected = true) {
+      for (const callback of signalCallbacks.serverConnected) callback(connected);
+    },
+    emitEvent(event) {
+      for (const subscription of eventCallbacks) {
+        if (event.type.startsWith(subscription.prefix)) {
+          subscription.callback(event);
+        }
+      }
+    },
+    dispose() {
+      for (const callback of signalCallbacks.disposing) callback();
+    },
+  };
+}
+
+function allNodes(node, output = []) {
+  if (!node) return output;
+  output.push(node);
+  for (const child of node.children ?? []) allNodes(child, output);
+  if (node.control) allNodes(node.control, output);
+  return output;
+}
+
+function findRow(tree, id) {
+  return allNodes(tree).find((node) => node.kind === "settingsRow" && node.props.id === id);
+}
+
+function findControl(row, kind) {
+  assert.ok(row, `missing row ${row?.props?.id}`);
+  return row.control?.kind === kind
+    ? row.control
+    : allNodes(row.control).find((node) => node.kind === kind);
+}
+
+function viewMock() {
+  return {
+    Memo: (_key, _version, build) => build(),
+    Handler: (callback) => callback,
+  };
+}
+
+async function waitFor(check, message = "condition was not met", timeoutMs = 1000) {
+  const end = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < end) {
+    try {
+      last = check();
+      if (last) return last;
+    } catch (error) {
+      last = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
-});
+  assert.fail(`${message} (last: ${last})`);
+}
 
-test("GUI RPC targets the selected session's server and the settings helpers never use the sidecar", async () => {
-  const calls = [];
-  const remote = server("remote", "Remote", calls, statusResult);
-  const local = server("sidecar", "Local", calls, statusResult);
-  const session = { id: "ses_remote", key: "remote\nses_remote", pending: false, server: remote };
-  const context = {
-    sessions: { current: () => session },
-    servers: {
-      list: () => ["sidecar", "remote"],
-      get: (id) => (id === "remote" ? remote : id === "sidecar" ? local : undefined),
-    },
-    client: local.client,
-  };
-  assert.equal(defaultServerID(context), "remote");
-  assert.equal(resolveTargetServer(context), remote);
-  assert.equal(resolveTargetServer(context, "sidecar"), local);
-  assert.deepEqual(
-    serverOptions(context).map((option) => option.value),
-    ["sidecar", "remote"],
-  );
-  const read = await readClientStatus(context, "remote", "ses_remote");
-  assert.equal(read.defaults.desktop, "OFF");
-  const written = await setDesktopProtection(context, "off", "remote", "ses_remote");
-  assert.equal(written.session.protection, "OFF");
-  await registerDesktopSession(session);
-  const actions = calls.filter((call) => call.action !== undefined);
-  assert.ok(
-    actions.every((call) => call.server === "remote"),
-    JSON.stringify(actions),
-  );
-  assert.deepEqual(
-    actions.map((call) => call.action),
-    ["client", "client-set", "client-register"],
-  );
-  assert.deepEqual(
-    actions.filter((call) => call.action === "client-set").map((call) => call.input),
-    [{ action: "client-set", client: "desktop", protection: "off", sessionID: "ses_remote" }],
-  );
-  assert.equal(peakInferencePermitted(read), true);
-  assert.equal(ownershipLabel("acp"), "ACP session");
-  assert.equal(ownershipLabel("unknown"), "Unknown client; protected");
-  assert.match(sourceLabel("unknown"), /protected/);
-});
-
-test("GUI session override targets the owning server and re-reads the authoritative status", async () => {
-  const calls = [];
-  const remote = server("remote", "Remote", calls, statusResult);
-  const local = server("sidecar", "Local", calls, statusResult);
-  const context = {
-    sessions: { current: () => ({ id: "ses_remote", server: remote }) },
-    servers: {
-      list: () => ["sidecar", "remote"],
-      get: (id) => (id === "remote" ? remote : id === "sidecar" ? local : undefined),
-    },
-    client: local.client,
-  };
-
-  const next = await setSessionProtection(context, "off", "remote", "ses_remote");
-  assert.equal(next.defaults.desktop, "OFF");
-  // The write goes to the session's own server and returns its new state.
-  assert.deepEqual(
-    calls
-      .filter((call) => call.action !== undefined)
-      .map((call) => `${call.server}:${call.action}`),
-    ["remote:session-set"],
-  );
-  assert.deepEqual(calls.find((call) => call.action === "session-set").input, {
-    action: "session-set",
-    sessionID: "ses_remote",
-    protection: "off",
-  });
-
-  calls.length = 0;
-  await setSessionProtection(context, "auto", "remote", "ses_remote");
-  assert.deepEqual(
-    calls.filter((call) => call.action !== undefined).map((call) => call.action),
-    ["session-set"],
-  );
-
-  await assert.rejects(
-    () => setSessionProtection(context, "off", "remote", undefined),
-    /Open a chat/,
-  );
-});
-
-test("sessionOverrideActive reflects only the explicit override, not a client default", () => {
-  const override = {
-    defaults: { cli: "ON", desktop: "ON" },
-    session: {
-      sessionID: "ses_remote",
-      ownership: "cli",
-      protection: "OFF",
-      source: "session-override",
-    },
-  };
-  const byDefault = {
-    defaults: { cli: "ON", desktop: "OFF" },
+const remoteSession = session("ses_remote", "remote", "/work/app", "Fix login");
+const statusOutput = (overrides = {}) => ({
+  client: {
+    defaults: { cli: "ON", desktop: "OFF", acp: "ON" },
     session: {
       sessionID: "ses_remote",
       ownership: "desktop",
       protection: "OFF",
       source: "client-default",
     },
-  };
-  assert.equal(sessionOverrideActive(override), true);
-  assert.equal(sessionOverrideActive(byDefault), false);
-  assert.equal(sessionOverrideActive(undefined), false);
+    ...overrides,
+  },
 });
 
-test("settings resolves the routed session after the route leaves the session screen", () => {
-  rememberRoutedSession(undefined);
-  const calls = [];
-  const remote = server("remote", "Remote", calls, statusResult);
-  const local = server("sidecar", "Local", calls, statusResult);
-  const remoteSession = { id: "ses_a", key: "remote\nses_a", pending: false, server: remote };
-  const otherSession = { id: "ses_b", key: "remote\nses_b", pending: false, server: remote };
-  const servers = {
-    list: () => ["sidecar", "remote"],
-    get: (id) => (id === "remote" ? remote : id === "sidecar" ? local : undefined),
-  };
-  const base = {
-    client: local.client,
-    servers,
-    sessions: {
-      current: () => remoteSession,
-      list: () => [otherSession, remoteSession],
+test("the Psychoscript GUI manifest is self-contained and targets the OpenCode 2.6 contract", async () => {
+  const manifest = await readFile(guiManifestPath, "utf8");
+  assert.match(manifest, /^id = "opencode-offpeak"$/m);
+  assert.match(manifest, /^contract = "1\.22"$/m);
+  assert.match(manifest, /^entry = "init\.ts"$/m);
+  assert.match(manifest, /^capabilities = \["server-rpc"\]$/m);
+  assert.doesNotMatch(guiSource, /OffpeakEngine|\/server\.js|engine\.js|store\.js/);
+  assert.doesNotMatch(guiSource, /from "solid-js|from "@opencode\/plugin\/gui"/);
+  const requires = [...guiJavaScript.matchAll(/require\("([^"]+)"\)/g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(requires)].sort(), ["@opencode/plugin", "@opencode/ui"]);
+});
+
+test("the Desktop plugin registers its settings page, commands, routed chat and event stream", async () => {
+  const host = createHost({
+    routed: remoteSession,
+    open: [remoteSession],
+    servers: [
+      { key: "local", name: "Local", isLocal: true, current: false, state: "ready" },
+      { key: "remote", name: "Remote", isLocal: false, current: true, state: "ready" },
+    ],
+    currentServer: "remote",
+    rpc: async (_rpcId, method, input) => {
+      if (method === "control" && input.action === "client-register") {
+        return ok(statusOutput());
+      }
+      return ok({});
     },
-  };
+  });
 
-  // Mounted session wins.
-  assert.equal(resolveSessionTarget(base), remoteSession);
-
-  // Settings unmounts the session screen: the active tab still identifies it.
-  const byTab = {
-    ...base,
-    sessions: { current: () => undefined, list: () => [otherSession, remoteSession] },
-    tabs: { list: () => [{ key: "remote\nses_b", session: otherSession, active: true }] },
-  };
-  assert.equal(resolveSessionTarget(byTab), otherSession);
-
-  // No mounted screen and no active tab: the last routed session is remembered.
-  rememberRoutedSession(remoteSession);
-  const remembered = {
-    ...base,
-    sessions: { current: () => undefined, list: () => [otherSession, remoteSession] },
-    tabs: { list: () => [{ key: "remote\nses_b", session: otherSession, active: false }] },
-  };
-  assert.equal(resolveSessionTarget(remembered), remoteSession);
-
-  // An explicit pick wins over the remembered session.
-  assert.equal(resolveSessionTarget(remembered, "ses_b"), otherSession);
-
-  // Nothing routed, one open session: it is the only safe choice.
-  rememberRoutedSession(undefined);
-  const sole = {
-    ...base,
-    sessions: { current: () => undefined, list: () => [remoteSession] },
-    tabs: { list: () => [] },
-  };
-  assert.equal(resolveSessionTarget(sole), remoteSession);
-
-  // Nothing open at all.
-  const none = {
-    ...base,
-    sessions: { current: () => undefined, list: () => [] },
-  };
-  assert.equal(resolveSessionTarget(none), undefined);
-  assert.deepEqual(openSessions(none), []);
-  rememberRoutedSession(undefined);
-});
-
-test("the settings page prefers the session's server, then the local server", () => {
-  rememberRoutedSession(undefined);
-  const calls = [];
-  const remote = server("remote", "Remote", calls, statusResult);
-  const local = server("sidecar", "Local", calls, statusResult);
-  const servers = {
-    list: () => ["remote", "sidecar"],
-    get: (id) => (id === "remote" ? remote : id === "sidecar" ? local : undefined),
-  };
-  const noSession = {
-    client: local.client,
-    servers,
-    sessions: { current: () => undefined, list: () => [] },
-  };
-  // The Desktop's own server is always present and reachable; a remote is only
-  // used when it owns the session or the user picks it.
-  assert.equal(defaultServerID(noSession), "sidecar");
-
-  const remoteSession = { id: "ses_a", key: "remote\nses_a", pending: false, server: remote };
-  const withSession = {
-    ...noSession,
-    sessions: { current: () => undefined, list: () => [remoteSession] },
-  };
-  assert.equal(defaultServerID(withSession), "remote");
-});
-
-test("GUI settings fail clearly when the remote server is unavailable or rejects the RPC", async () => {
-  const calls = [];
-  const remote = server("remote", "Remote", calls, new Error("remote offline"));
-  const context = {
-    sessions: { current: () => ({ id: "ses_remote", server: remote }) },
-    servers: { list: () => ["remote"], get: () => remote },
-    client: remote.client,
-  };
-  await assert.rejects(() => readClientStatus(context, "remote", "ses_remote"), /remote offline/);
-  await assert.rejects(
-    () => setDesktopProtection(context, "on", "remote", "ses_remote"),
-    /remote offline/,
+  await waitFor(
+    () => host.calls.some((call) => call.input?.action === "client-register"),
+    "the routed session was not registered",
   );
-  const empty = {
-    sessions: { current: () => undefined },
-    servers: { list: () => [], get: () => undefined },
-    client: remote.client,
-  };
-  await assert.rejects(() => readClientStatus(empty, undefined, undefined), /No OpenCode server/);
+
+  assert.deepEqual(
+    host.calls.find((call) => call.input?.action === "client-register"),
+    {
+      rpcId: "opencode-offpeak",
+      method: "control",
+      input: { action: "client-register", client: "desktop", sessionID: "ses_remote" },
+      options: { server: "remote", directory: "/work/app" },
+    },
+  );
+
+  const settingsCommand = host.commands.find((command) => command.id === "settings");
+  assert.ok(settingsCommand);
+  settingsCommand.run();
+  assert.deepEqual(host.openedSettings, ["opencode-offpeak"]);
+
+  const slashCommand = host.commands.find((command) => command.slash?.name === "offpeak");
+  assert.ok(slashCommand);
+  assert.equal(slashCommand.slash.arguments, true);
+  assert.equal(slashCommand.section, "session");
+
+  assert.equal(host.settingsPages.length, 1);
+  const page = host.settingsPages[0];
+  assert.equal(page.id, "opencode-offpeak");
+  assert.equal(page.icon, "server");
+  assert.equal(page.title, "Offpeak");
+  assert.match(page.description, /Two global switches/);
+  assert.deepEqual(
+    page.entries.map((entry) => entry.id),
+    ["cli-protection", "desktop-protection", "chat-protection", "effective"],
+  );
+  assert.equal(typeof page.render, "function");
+  assert.deepEqual(host.eventSubscriptions, [
+    { prefix: "rpc.opencode-offpeak.", options: { allServers: true } },
+  ]);
+  host.dispose();
 });
 
-test("Desktop session labels use actual titles, project names, and shortened IDs", () => {
-  const calls = [];
-  const infos = {
-    ses_abcdefghijklmnop: {
-      title: "Fix the login flow",
-      projectID: "prj_payments",
-      location: { directory: "/work/payments/subdir" },
+test("the settings page reads and writes the routed chat's own server after Settings clears the routed session", async () => {
+  let desktop = "OFF";
+  let sessionProtection = "OFF";
+  let sessionOverride;
+  let failActions = false;
+  const host = createHost({
+    routed: remoteSession,
+    open: [remoteSession],
+    servers: [
+      { key: "local", name: "Local", isLocal: true, current: false, state: "ready" },
+      { key: "remote", name: "Remote", isLocal: false, current: true, state: "ready" },
+    ],
+    currentServer: "local",
+    route: { kind: "settings", settingsPage: "opencode-offpeak" },
+    rpc: async (_rpcId, method, input) => {
+      if (failActions) return fail("remote offline");
+      if (method !== "control") return ok({});
+      if (input.action === "client-register") return ok(statusOutput());
+      if (input.action === "client") return ok(statusOutput());
+      if (input.action === "client-set") {
+        if (input.client === "desktop") desktop = input.protection === "off" ? "OFF" : "ON";
+        return ok({
+          client: {
+            defaults: { cli: "ON", desktop, acp: "ON" },
+            session: {
+              sessionID: "ses_remote",
+              ownership: "desktop",
+              protection: sessionProtection,
+              source: "client-default",
+            },
+          },
+        });
+      }
+      if (input.action === "session-set") {
+        sessionProtection = input.protection === "off" ? "OFF" : "ON";
+        sessionOverride = input.protection === "auto" ? undefined : input.protection;
+        return ok({
+          client: {
+            defaults: { cli: "ON", desktop, acp: "ON" },
+            session: {
+              sessionID: "ses_remote",
+              ownership: "desktop",
+              protection: sessionProtection,
+              source: sessionOverride ? "session-override" : "client-default",
+              ...(sessionOverride ? { override: sessionOverride } : {}),
+            },
+          },
+        });
+      }
+      return ok({});
     },
-    ses_untitled: { projectID: "prj_unknown", location: { directory: "/work/plain" } },
-  };
-  const projects = {
-    prj_payments: { name: "Payments", canonical: "/work/payments" },
-    prj_other: { canonical: "/work/other-repo" },
-  };
-  const syncs = [];
-  const data = {
-    session: {
-      get: (id) => infos[id],
-      missing: (id) => infos[id] === undefined && id === "ses_missing",
-      sync: async (id) => {
-        syncs.push(id);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        infos[id] = { title: "Loaded from the server", projectID: "prj_payments" };
-      },
-    },
-    project: { get: (id) => projects[id] },
-  };
-  const remote = server("remote", "Remote", calls, statusResult, data);
-  const session = {
-    id: "ses_abcdefghijklmnop",
-    key: "remote\nses_abcdefghijklmnop",
-    pending: false,
-    server: remote,
-  };
-  assert.equal(sessionTitle(session), "Fix the login flow");
-  assert.equal(sessionProjectName(session), "Payments");
+  });
+  // The initial route opens Settings directly; Routed() is null there, but the
+  // remembered chat still selects its owning remote server.
+  host.state.routed = null;
+  host.emitRoute({ kind: "settings", settingsPage: "opencode-offpeak" });
+
+  await waitFor(
+    () => host.calls.some((call) => call.method === "control" && call.input?.action === "client"),
+    "the settings page did not read client status",
+  );
+  const readCall = host.calls.find((call) => call.input?.action === "client");
+  assert.deepEqual(readCall, {
+    rpcId: "opencode-offpeak",
+    method: "control",
+    input: { action: "client", sessionID: "ses_remote" },
+    options: { server: "remote", directory: "/work/app" },
+  });
+
+  const page = host.settingsPages[0];
+  await waitFor(() => {
+    const candidate = page.render(viewMock(), {});
+    const row = findRow(candidate, "desktop-protection");
+    return row && findControl(row, "switch").props.disabled === false ? candidate : undefined;
+  }, "the settings page did not finish loading status");
+  let tree = page.render(viewMock(), {});
+  let cliRow = findRow(tree, "cli-protection");
+  let desktopRow = findRow(tree, "desktop-protection");
+  let chatRow = findRow(tree, "chat-protection");
+  const effectiveRow = findRow(tree, "effective");
+  assert.ok(cliRow);
+  assert.equal(findControl(cliRow, "switch").props.checked, true);
+  assert.equal(findControl(desktopRow, "switch").props.checked, false);
+  assert.equal(findControl(chatRow, "select").props.value, "auto");
   assert.match(
-    sessionDisplayName(session),
-    /^Fix the login flow — Payments \(ses_abcdefgh…mnop\)$/,
+    findControl(chatRow, "select").props.options[0].label,
+    /Follow Desktop global \(OFF\)/,
   );
-  assert.equal(shortSessionID(session.id), "ses_abcdefgh…mnop");
-  assert.equal(session.id, "ses_abcdefghijklmnop");
-  assert.equal(sessionDirectory(session), "/work/payments/subdir");
+  assert.match(effectiveRow.props.description, /may run immediately/);
 
-  // OpenCode's rename event updates the reactive store; the computed label
-  // follows it instead of caching a title of its own.
-  infos[session.id].title = "Renamed login flow";
-  assert.match(sessionDisplayName(session), /^Renamed login flow — Payments/);
-
-  // A genuinely untitled session gets a fallback label, never an invented title.
-  const untitled = { ...session, id: "ses_untitled" };
-  assert.equal(sessionTitle(untitled), "Untitled session");
-  assert.equal(sessionProjectName(untitled), "plain");
-  assert.match(sessionDisplayName(untitled), /^Untitled session — plain/);
-
-  // Project metadata may be unavailable; the canonical directory basename is
-  // still a truthful secondary label.
-  const projectless = {
-    ...session,
-    id: "ses_projectless",
-  };
-  infos.ses_projectless = { title: "No project row", location: { directory: "/work/other-repo" } };
-  assert.equal(sessionProjectName(projectless), "other-repo");
-
-  const foreign = { ...session, id: "ses_foreign" };
-  ensureSessionMetadata(foreign);
-  ensureSessionMetadata(foreign);
-  assert.equal(syncs.length, 1);
-  assert.equal(syncs[0], "ses_foreign");
-  assert.equal(sessionTitle(foreign), "Untitled session");
-  // The sync is asynchronous and the store updates; a later render sees it.
-  return new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
-    assert.equal(sessionTitle(foreign), "Loaded from the server");
-    ensureSessionMetadata(foreign);
-    assert.equal(syncs.length, 1, "a loaded session is never re-fetched");
-    const missing = { ...session, id: "ses_missing" };
-    ensureSessionMetadata(missing);
-    assert.equal(syncs.length, 1, "a confidently missing session is not fetched");
+  // Turning Desktop protection ON writes only the desktop field and returns
+  // the session's effective status.
+  findControl(desktopRow, "switch").props.onChange({ checked: true });
+  await waitFor(() => host.calls.some((call) => call.input?.action === "client-set"));
+  const desktopSet = host.calls.find((call) => call.input?.action === "client-set");
+  assert.deepEqual(desktopSet.input, {
+    action: "client-set",
+    client: "desktop",
+    protection: "on",
+    sessionID: "ses_remote",
   });
+  assert.equal(desktopSet.options.server, "remote");
+  tree = await waitFor(() => {
+    const candidate = page.render(viewMock(), {});
+    const row = findRow(candidate, "desktop-protection");
+    const noticeRow = findRow(candidate, "offpeak-notice");
+    return row &&
+      findControl(row, "switch").props.checked === true &&
+      noticeRow?.props.description.includes("Desktop protection is now ON")
+      ? candidate
+      : undefined;
+  }, "the Desktop switch did not update the page");
+  desktopRow = findRow(tree, "desktop-protection");
+  assert.equal(findControl(desktopRow, "switch").props.checked, true);
+  assert.match(findRow(tree, "offpeak-notice").props.description, /Desktop protection is now ON/);
+  assert.match(
+    findRow(tree, "offpeak-notice").props.description,
+    /CLI protection is ON and was not changed/,
+  );
+
+  // Per-chat Always protect targets the same remote server and updates the selector.
+  chatRow = findRow(tree, "chat-protection");
+  findControl(chatRow, "select").props.onChange({ value: "on" });
+  await waitFor(() => host.calls.some((call) => call.input?.action === "session-set"));
+  const sessionSet = host.calls.find((call) => call.input?.action === "session-set");
+  assert.deepEqual(sessionSet.input, {
+    action: "session-set",
+    sessionID: "ses_remote",
+    protection: "on",
+  });
+  assert.equal(sessionSet.options.server, "remote");
+  tree = await waitFor(() => {
+    const candidate = page.render(viewMock(), {});
+    const row = findRow(candidate, "chat-protection");
+    const noticeRow = findRow(candidate, "offpeak-notice");
+    return row &&
+      findControl(row, "select").props.value === "on" &&
+      noticeRow?.props.description.includes("This chat always waits")
+      ? candidate
+      : undefined;
+  }, "the chat override did not update the page");
+  chatRow = findRow(tree, "chat-protection");
+  assert.equal(findControl(chatRow, "select").props.value, "on");
+  assert.match(findRow(tree, "offpeak-notice").props.description, /This chat always waits/);
+  assert.equal(findRow(tree, "effective").props.description.includes("wait for off-peak"), true);
+
+  // CLI protection writes only CLI and never changes Desktop.
+  cliRow = findRow(tree, "cli-protection");
+  findControl(cliRow, "switch").props.onChange({ checked: false });
+  await waitFor(
+    () => host.calls.filter((call) => call.input?.action === "client-set").length === 2,
+  );
+  assert.deepEqual(host.calls.at(-1).input, {
+    action: "client-set",
+    client: "cli",
+    protection: "off",
+    sessionID: "ses_remote",
+  });
+
+  // A failed RPC renders an actionable error and Retry re-reads status.
+  failActions = true;
+  tree = page.render(viewMock(), {});
+  findControl(findRow(tree, "cli-protection"), "switch").props.onChange({ checked: true });
+  await waitFor(() => host.calls.at(-1).input?.action === "client-set" && host.calls.length > 4);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  tree = page.render(viewMock(), {});
+  const errorRow = findRow(tree, "offpeak-error");
+  assert.ok(errorRow);
+  assert.equal(errorRow.props.description, "remote offline");
+  const retry = findControl(errorRow, "button");
+  assert.ok(retry);
+  failActions = false;
+  const beforeReads = host.calls.filter((call) => call.input?.action === "client").length;
+  retry.props.onPress();
+  await waitFor(
+    () => host.calls.filter((call) => call.input?.action === "client").length > beforeReads,
+    "Retry did not re-read status",
+  );
+  host.dispose();
 });
 
-test("Desktop chat slash commands use the shared handler and the Desktop surface", async () => {
-  const bundle = await loadBundle();
-  const calls = [];
-  const toasts = [];
-  const remote = server("remote", "Remote", calls, (input) => {
-    if (input.action === "client-register") {
-      return {
-        client: {
-          defaults: { cli: "ON", desktop: "ON" },
-          session: {
-            sessionID: "ses_remote",
-            ownership: "desktop",
-            protection: "ON",
-            source: "client-default",
-          },
-        },
-      };
-    }
-    if (input.action === "client-set") {
-      return {
-        client: {
-          defaults: { cli: "ON", desktop: input.protection === "off" ? "OFF" : "ON" },
-          session: {
-            sessionID: "ses_remote",
-            ownership: "desktop",
-            protection: input.protection === "off" ? "OFF" : "ON",
-            source: "client-default",
-          },
-        },
-      };
-    }
-    if (input.action === "session-set") {
-      return {
-        client: {
-          defaults: { cli: "ON", desktop: "ON" },
-          session: {
-            sessionID: "ses_remote",
-            ownership: "desktop",
-            protection: input.protection === "off" ? "OFF" : "ON",
-            source: input.protection === "auto" ? "client-default" : "session-override",
-            ...(input.protection === "auto" ? {} : { override: input.protection }),
-          },
-        },
-      };
-    }
-    return {
-      status: {
-        enabled: true,
-        mode: "auto",
-        pricingState: "PEAK",
-        clientDefaults: { cli: "ON", desktop: "OFF" },
-        client: { ownership: "desktop", protection: "OFF", source: "client-default" },
-        effectiveProtection: "OFF",
-        requestsAllowed: true,
-        queued: 0,
-        waiting: 0,
-        failed: 0,
-      },
-    };
-  });
-  const session = { id: "ses_remote", key: "remote\nses_remote", pending: false, server: remote };
-  const additions = [];
-  const context = {
-    id: "opencode-offpeak",
-    sessions: { current: () => session, list: () => [session] },
-    servers: { list: () => ["remote"], get: () => remote },
-    client: remote.client,
-    screen: {
-      current: () => ({
-        composer: {
-          model: () => ({ providerID: "opencode-go", modelID: "deepseek-v4.1-flash" }),
-        },
-      }),
+test("the settings page shows a no-chat fallback and uses the local server when no chat is open", async () => {
+  const host = createHost({
+    routed: null,
+    open: [],
+    tabs: [],
+    servers: [{ key: "local", name: "Local", isLocal: true, current: true, state: "ready" }],
+    currentServer: "local",
+    route: { kind: "settings", settingsPage: "opencode-offpeak" },
+    rpc: async (_rpcId, method, input) => {
+      if (method === "control" && input.action === "client") {
+        return ok({ client: { defaults: { cli: "ON", desktop: "ON", acp: "ON" } } });
+      }
+      return ok({});
     },
-    toast: { show: (options) => toasts.push(options) },
-    add(registry, item) {
-      additions.push({ registry, item: typeof item === "function" ? item() : item });
-      return () => undefined;
-    },
-    layout: { settings: () => undefined },
-    ui: {},
-  };
-  const dispose = createRoot((disposeRoot) => {
-    bundle.default.setup(context);
-    return disposeRoot;
   });
-  try {
-    const command = additions.find(
-      (entry) => entry.registry === gui.Command && entry.item.slash?.name === "offpeak",
-    )?.item;
-    assert.ok(command);
-    await command.run("off");
-    assert.deepEqual(calls.filter((call) => call.action === "client-set").at(-1).input, {
-      action: "client-set",
-      client: "desktop",
-      protection: "off",
-      sessionID: "ses_remote",
-    });
-    assert.match(toasts.at(-1).description, /^Desktop protection: OFF$/m);
-    assert.match(toasts.at(-1).description, /CLI protection: ON \(not modified\)/);
 
-    await command.run("chat off");
-    assert.deepEqual(calls.filter((call) => call.action === "session-set").at(-1).input, {
-      action: "session-set",
-      sessionID: "ses_remote",
-      protection: "off",
-    });
-    assert.match(toasts.at(-1).description, /This chat: allow peak \(explicit\)/);
-    assert.match(toasts.at(-1).description, /Desktop protection: ON \(unchanged\)/);
+  await waitFor(
+    () => host.calls.some((call) => call.input?.action === "client"),
+    "the no-chat settings page did not load status",
+  );
+  const page = host.settingsPages[0];
+  await waitFor(() => {
+    const candidate = page.render(viewMock(), {});
+    const row = findRow(candidate, "cli-protection");
+    return row && findControl(row, "switch").props.disabled === false ? candidate : undefined;
+  }, "the no-chat settings page did not finish loading status");
+  const tree = page.render(viewMock(), {});
+  assert.ok(findRow(tree, "no-session"));
+  assert.equal(findRow(tree, "chat-protection"), undefined);
+  const cliRow = findRow(tree, "cli-protection");
+  assert.equal(findControl(cliRow, "switch").props.disabled, false);
+  assert.equal(
+    host.calls.find((call) => call.input?.action === "client").input.sessionID,
+    undefined,
+  );
+  assert.equal(host.calls.find((call) => call.input?.action === "client").options.server, "local");
+  host.dispose();
+});
 
-    await command.run("status");
-    assert.deepEqual(calls.filter((call) => call.action === "status").at(-1).input, {
-      action: "status",
+test("Desktop slash commands call the server's shared command RPC and report toasts", async () => {
+  let commandResponse = ok({
+    text: "Desktop protection: OFF\nCLI protection: ON (not modified)\nACP protection: ON (not modified)",
+  });
+  const host = createHost({
+    routed: session("ses_remote", "remote", "/work/app", "Fix login"),
+    open: [session("ses_remote", "remote", "/work/app", "Fix login")],
+    servers: [
+      { key: "local", name: "Local", isLocal: true, current: false, state: "ready" },
+      { key: "remote", name: "Remote", isLocal: false, current: true, state: "ready" },
+    ],
+    currentServer: "remote",
+    model: { providerId: "opencode-go", modelId: "deepseek-v4.1-flash", name: "DeepSeek" },
+    rpc: async (_rpcId, method, input) => {
+      if (method === "command") return commandResponse;
+      if (method === "control" && input.action === "client-register") return ok(statusOutput());
+      return ok({});
+    },
+  });
+
+  const command = host.commands.find((candidate) => candidate.slash?.name === "offpeak");
+  assert.ok(command);
+  await command.run("desktop off");
+
+  const commandCall = host.calls.find((call) => call.method === "command");
+  assert.deepEqual(commandCall, {
+    rpcId: "opencode-offpeak",
+    method: "command",
+    input: {
+      input: "desktop off",
+      surface: "desktop",
       sessionID: "ses_remote",
       providerID: "opencode-go",
       modelID: "deepseek-v4.1-flash",
-    });
-    assert.match(toasts.at(-1).description, /CLI protection: ON/);
-    assert.match(toasts.at(-1).description, /Desktop protection: OFF/);
-
-    // The helper rejects when no Desktop server can be resolved.
-    await assert.rejects(
-      () =>
-        runDesktopOffpeakCommand(
-          {
-            sessions: { current: () => undefined },
-            servers: { list: () => [], get: () => undefined },
-          },
-          "status",
-        ),
-      /No OpenCode server/,
-    );
-  } finally {
-    dispose();
-  }
-});
-
-test("Desktop shows the server's hold and resume events as non-chat toasts", async () => {
-  const bundle = await loadBundle();
-  const handlers = new Map();
-  const toasts = [];
-  const data = {
-    session: { get: () => ({ title: "Held chat", projectID: "prj" }) },
-    project: { get: () => ({ name: "Fixture" }) },
-    on(type, handler) {
-      handlers.set(type, handler);
-      return () => handlers.delete(type);
     },
-  };
-  const calls = [];
-  const remote = server("remote", "Remote", calls, statusResult, data);
-  const session = { id: "ses_remote", key: "remote\nses_remote", pending: false, server: remote };
-  const additions = [];
-  const context = {
-    id: "opencode-offpeak",
-    sessions: { current: () => session, list: () => [session] },
-    servers: { list: () => ["remote"], get: () => remote },
-    client: remote.client,
-    toast: { show: (options) => toasts.push(options) },
-    add(registry, item) {
-      additions.push({ registry, item: typeof item === "function" ? item() : item });
-      return () => undefined;
-    },
-    layout: { settings: () => undefined },
-    ui: {},
-  };
-  const dispose = createRoot((disposeRoot) => {
-    bundle.default.setup(context);
-    return disposeRoot;
+    options: { server: "remote", directory: "/work/app" },
   });
-  try {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.deepEqual([...handlers.keys()].sort(), [
-      "rpc.opencode-offpeak.hold",
-      "rpc.opencode-offpeak.resume",
-    ]);
-    handlers.get("rpc.opencode-offpeak.hold")({
-      data: { sessionID: "ses_remote", display: "04:00 UTC" },
-    });
-    assert.match(toasts.at(-1).description, /request held until 04:00 UTC/);
-    handlers.get("rpc.opencode-offpeak.hold")({ data: {} });
-    assert.equal(toasts.length, 1);
-    handlers.get("rpc.opencode-offpeak.resume")({
-      data: { sessionID: "ses_remote", kind: "override" },
-    });
-    assert.match(toasts.at(-1).description, /Protection is OFF for this chat/);
-    assert.equal(toasts.at(-1).variant, "success");
-  } finally {
-    dispose();
-  }
-  assert.equal(handlers.size, 0, "subscriptions are removed with the plugin");
+  assert.equal(host.toasts.at(-1).variant, "success");
+  assert.match(host.toasts.at(-1).description, /^Desktop protection: OFF$/m);
+  assert.match(host.toasts.at(-1).description, /ACP protection: ON \(not modified\)/);
+  assert.equal(host.toasts.at(-1).duration, 12);
+
+  // No input defaults to status.
+  await command.run();
+  assert.equal(host.calls.filter((call) => call.method === "command").at(-1).input.input, "status");
+
+  commandResponse = fail("remote offline");
+  await command.run("status");
+  assert.equal(host.toasts.at(-1).variant, "error");
+  assert.equal(host.toasts.at(-1).description, "remote offline");
+  host.dispose();
 });
 
-test("server, TUI, and GUI entrypoints load together without duplicate server initialization", async () => {
-  const bundle = await loadBundle();
-  assert.equal(bundle.default.setup !== undefined, true);
-  assert.equal(serverPlugin.id, "opencode-offpeak");
-  assert.equal(tuiPlugin.id, "opencode-offpeak");
-  // Loading the GUI bundle does not import or run the server engine.
-  const source = await readFile(bundlePath, "utf8");
-  assert.doesNotMatch(source, /OffpeakEngine/);
-  assert.doesNotMatch(source, /\.\/server\.js/);
-  assert.doesNotMatch(source, /\.\/engine\.js/);
-  assert.doesNotMatch(source, /\.\/store\.js/);
-  // The GUI expects only the app-provided shared modules.
-  const requires = [...source.matchAll(/require\("([^"]+)"\)/g)].map((match) => match[1]);
-  assert.deepEqual([...new Set(requires)].sort(), [
-    "@opencode/plugin/gui",
-    "solid-js",
-    "solid-js/web",
-  ]);
+test("Desktop reports no-server command failures as error toasts", async () => {
+  const host = createHost({
+    routed: null,
+    open: [],
+    tabs: [],
+    servers: [],
+    currentServer: null,
+    rpc: async () => ok({}),
+  });
+  const command = host.commands.find((candidate) => candidate.slash?.name === "offpeak");
+  assert.ok(command);
+  await command.run("status");
+  assert.equal(host.toasts.at(-1).variant, "error");
+  assert.match(host.toasts.at(-1).description, /No OpenCode server is available/);
+  host.dispose();
+});
+
+test("Desktop shows server hold and resume events as non-chat toasts with second-based durations", () => {
+  const host = createHost({
+    routed: remoteSession,
+    open: [remoteSession],
+    rpc: async (_rpcId, method, input) => {
+      if (method === "control" && input.action === "client-register") return ok(statusOutput());
+      return ok({});
+    },
+  });
+  host.emitEvent({
+    type: "rpc.opencode-offpeak.hold",
+    data: { sessionID: "ses_remote", display: "04:00 UTC" },
+  });
+  assert.equal(host.toasts.length, 1);
+  assert.equal(host.toasts[0].title, "OpenCode Offpeak");
+  assert.match(host.toasts[0].description, /request held until 04:00 UTC/);
+  assert.equal(host.toasts[0].variant, "default");
+  assert.equal(host.toasts[0].duration, 15);
+
+  host.emitEvent({ type: "rpc.opencode-offpeak.hold", data: {} });
+  assert.equal(host.toasts.length, 1);
+
+  host.emitEvent({
+    type: "rpc.opencode-offpeak.resume",
+    data: { sessionID: "ses_remote", kind: "override" },
+  });
+  assert.equal(host.toasts.at(-1).variant, "success");
+  assert.match(host.toasts.at(-1).description, /Protection is OFF for this chat/);
+  assert.equal(host.toasts.at(-1).duration, 8);
+
+  host.emitEvent({
+    type: "rpc.opencode-offpeak.resume",
+    data: { sessionID: "ses_remote", kind: "continuation" },
+  });
+  assert.match(host.toasts.at(-1).description, /Continuing this chat from where it stopped/);
+  host.dispose();
 });

@@ -244,6 +244,30 @@ test(`real OpenCode ${hostVersion} fixture: CLI and Desktop defaults are indepen
     const statusModel = { providerID: model.providerID, modelID: model.id };
     const defaults = (await rpc().control({ action: "client" })).client.defaults;
     assert.deepEqual(defaults, { cli: "ON", desktop: "OFF", acp: "ON" });
+    // The Desktop GUI calls this RPC method with the shared `/offpeak` grammar.
+    const commandStatus = await rpc().command({
+      input: "status",
+      surface: "desktop",
+      sessionID: desktopSession.id,
+      providerID: model.providerID,
+      modelID: model.id,
+    });
+    assert.match(commandStatus.text, /^CLI protection: ON$/m);
+    assert.match(commandStatus.text, /^Desktop protection: OFF$/m);
+    assert.match(commandStatus.text, /^ACP protection: ON$/m);
+    const acpOff = await rpc().command({ input: "acp off", surface: "desktop" });
+    assert.match(acpOff.text, /^ACP protection: OFF$/m);
+    assert.deepEqual((await rpc().control({ action: "client" })).client.defaults, {
+      cli: "ON",
+      desktop: "OFF",
+      acp: "OFF",
+    });
+    await rpc().command({ input: "acp on", surface: "desktop" });
+    assert.deepEqual((await rpc().control({ action: "client" })).client.defaults, {
+      cli: "ON",
+      desktop: "OFF",
+      acp: "ON",
+    });
     const cliStatus = (
       await rpc().control({ action: "status", ...statusModel, sessionID: cliSession.id })
     ).status;
