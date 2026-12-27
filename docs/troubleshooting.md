@@ -48,11 +48,22 @@ wins over the global. Set it to **Follow Desktop global** (or **Allow peak**).
 A chat that no client has registered yet is also protected; opening the chat
 registers it.
 
-## CLI and Desktop disagree about a chat
+## An ACP client (Qt Creator) does not respond during peak
 
-A chat follows the client that most recently opened it. Opening it in the other
+ACP is a headless client: it has no TUI toast, so a held request has no visible
+waiting state. Check `/offpeak status` for `ACP protection: ON` and a matching
+`Waiting` count. Set `/offpeak acp off` to let ACP chats use verified peak
+pricing, or set **This chat** to **Allow peak** for one ACP chat. ACP Protection
+defaults ON and persists in `opencode-offpeak/clients-v1`.
+
+Only the dedicated ACP server is mapped to this switch. A headless
+`opencode run` has no client extension and remains `UNKNOWN`/protected.
+
+## Clients disagree about a chat
+
+A chat follows the client that most recently opened it. Opening it in another
 client updates the owner. An explicit **This chat** setting is independent of
-ownership and wins over both globals.
+ownership and wins over every global.
 
 ## A chat is set to Allow peak but still waits
 
@@ -74,7 +85,8 @@ persists until changed.
 
 The TUI keeps its normal "working" indicator while the request is held because
 OpenCode exposes no waiting state. The hold toast and `/offpeak status` are the
-authoritative signals.
+authoritative signals. ACP has neither a toast nor a waiting indicator, so a
+held ACP request looks like silence; `/offpeak status` is the only signal there.
 
 ## A held request did not release when protection was turned off
 

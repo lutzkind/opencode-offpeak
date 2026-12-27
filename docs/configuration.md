@@ -1,7 +1,7 @@
 # Configuration
 
-v0.5.0 has two kinds of state: pricing policy (one JSON file) and protection
-switches (OpenCode plugin storage).
+The plugin has two kinds of state: pricing policy (one JSON file) and
+protection switches (OpenCode plugin storage).
 
 ## Pricing policy file
 
@@ -27,7 +27,7 @@ Otherwise `$XDG_CONFIG_HOME/opencode/offpeak.json`, or
 
 `enabled` and `mode` from v0.4.x are accepted and ignored so an existing file
 loads unchanged. They no longer exist as settings: protection is controlled by
-the CLI/Desktop switches and the per-chat setting below.
+the CLI, Desktop, and ACP switches and the per-chat setting below.
 
 The running server watches the config file and reloads it after an atomic
 update. Malformed JSON, unsupported schema versions, invalid timezones,
@@ -35,10 +35,11 @@ overlapping policies, or malformed windows fail closed for matching requests.
 
 ## Client globals
 
-Each client has one persistent default, both start `ON`:
+Each client surface has one persistent default, all start `ON`:
 
 - `defaults.cli`
 - `defaults.desktop`
+- `defaults.acp`
 
 They are stored in the versioned OpenCode plugin-storage document
 `opencode-offpeak/clients-v1`:
@@ -46,7 +47,7 @@ They are stored in the versioned OpenCode plugin-storage document
 ```json
 {
   "schemaVersion": 1,
-  "defaults": { "cli": "on", "desktop": "on" },
+  "defaults": { "cli": "on", "desktop": "on", "acp": "on" },
   "sessions": {
     "ses_example": {
       "clients": ["cli", "desktop"],
@@ -62,9 +63,17 @@ explicit per-chat setting follows that client's global, so the switch in the
 client the user is actually using takes effect. Registration is idempotent and
 survives restarts; the entry is removed when the chat is deleted.
 
+ACP is different: OpenCode starts a dedicated server for its `acp` command and
+sets the app identity to `acp`, so every unregistered session in that process
+follows `defaults.acp`. TUI and Desktop share a server and keep explicit
+per-chat registration. An explicit registration still wins over the ACP
+process surface. A process with no recognized surface keeps the fail-closed
+`UNKNOWN` behavior.
+
 Change a global with `/offpeak on|off` (calling surface), `/offpeak cli on|off`,
-`/offpeak desktop on|off`, or the two switches on the Desktop settings page. A
-client command never writes the other client.
+`/offpeak desktop on|off`, `/offpeak acp on|off`, or the CLI and Desktop
+switches on the Desktop settings page. ACP is headless and uses the command. A
+client command never writes another client.
 
 ## Per-chat setting
 
@@ -93,7 +102,15 @@ invalid configuration, and it is removed when the chat is deleted.
 1. Invalid configuration and `UNKNOWN` pricing fail closed.
 2. An explicit per-chat setting wins over any client global.
 3. Otherwise the most recent client that opened the chat supplies its global.
-4. A chat no client registered is protected (`ON`).
+4. Otherwise a known dedicated process surface (ACP) supplies its global.
+5. A chat with neither registration nor a known process surface is protected
+   (`ON`).
+
+## Migration from v0.5.2
+
+- A `clients-v1` document written before the ACP surface has no `acp` field.
+  It is read as `on`, so an existing installation keeps its previous
+  fail-closed behavior until the user explicitly sets `/offpeak acp off`.
 
 ## Migration from v0.4.x
 

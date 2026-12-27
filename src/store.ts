@@ -34,11 +34,13 @@ export interface SessionOverridesDocument {
 }
 
 /**
- * The two OpenCode clients this plugin can protect independently. A client is
- * an interactive origin, not a transport: the same OpenCode server can serve
- * both.
+ * The OpenCode client surfaces this plugin can protect independently. CLI and
+ * Desktop are interactive clients that share a server and register the chat
+ * they open. ACP is the dedicated headless Agent Client Protocol server that
+ * OpenCode starts for an IDE; it has no client extension, so the server
+ * process identity is the registration.
  */
-export type OffpeakClient = "cli" | "desktop";
+export type OffpeakClient = "cli" | "desktop" | "acp";
 
 /** Case-insensitive storage form; the RPC and user interface render ON/OFF. */
 export type ClientProtection = "on" | "off";
@@ -46,6 +48,7 @@ export type ClientProtection = "on" | "off";
 export interface ClientDefaults {
   cli: ClientProtection;
   desktop: ClientProtection;
+  acp: ClientProtection;
 }
 
 /**
@@ -86,15 +89,16 @@ export function emptySessionOverrides(): SessionOverridesDocument {
 }
 
 /**
- * Both client defaults start ON. An installation that predates client
- * settings therefore keeps exactly the protection it already had: every
- * unregistered session, and every session whose client cannot be identified,
- * remains protected.
+ * All client defaults start ON. An installation that predates client settings
+ * therefore keeps exactly the protection it already had: every unregistered
+ * session, and every session whose client cannot be identified, remains
+ * protected. A stored document that predates the ACP surface migrates its
+ * missing `acp` field to ON in `validateClientDefaults`.
  */
 export function emptyClients(): ClientsDocument {
   return {
     schemaVersion: 1,
-    defaults: { cli: "on", desktop: "on" },
+    defaults: { cli: "on", desktop: "on", acp: "on" },
     sessions: {},
   };
 }
@@ -265,7 +269,14 @@ function validateClientDefaults(value: Record<string, unknown>): ClientDefaults 
   if (value.desktop !== "on" && value.desktop !== "off") {
     throw new Error("Stored offpeak client defaults have an invalid Desktop value.");
   }
-  return { cli: value.cli, desktop: value.desktop };
+  // A document written before the ACP surface has no `acp` field. It must
+  // migrate to ON: a missing switch is not an authorization to bypass peak
+  // pricing.
+  const acp = value.acp === undefined ? "on" : value.acp;
+  if (acp !== "on" && acp !== "off") {
+    throw new Error("Stored offpeak client defaults have an invalid ACP value.");
+  }
+  return { cli: value.cli, desktop: value.desktop, acp };
 }
 
 function validateClientOwnership(sessionID: string, value: unknown): SessionClientOwnership {
@@ -275,7 +286,7 @@ function validateClientOwnership(sessionID: string, value: unknown): SessionClie
   }
   const clients: OffpeakClient[] = [];
   for (const client of value.clients) {
-    if (client !== "cli" && client !== "desktop") {
+    if (client !== "cli" && client !== "desktop" && client !== "acp") {
       throw new Error(`Stored client ownership for ${sessionID} has an invalid client.`);
     }
     if (!clients.includes(client)) clients.push(client);
@@ -287,7 +298,12 @@ function validateClientOwnership(sessionID: string, value: unknown): SessionClie
     throw new Error(`Stored client ownership for ${sessionID} has an invalid update time.`);
   }
   const storedOwner = value.owner;
-  if (storedOwner !== undefined && storedOwner !== "cli" && storedOwner !== "desktop") {
+  if (
+    storedOwner !== undefined &&
+    storedOwner !== "cli" &&
+    storedOwner !== "desktop" &&
+    storedOwner !== "acp"
+  ) {
     throw new Error(`Stored client ownership for ${sessionID} has an invalid owner.`);
   }
   // v0.4.x documents stored the registration order and an `ambiguous` flag but

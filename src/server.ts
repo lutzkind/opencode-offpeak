@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin";
+import { processClientForApp } from "./client.js";
 import { assertSupportedOpenCode } from "./compat.js";
 import { ConfigRepository } from "./config.js";
 import { type EngineNotification, OffpeakEngine, type SessionDriver } from "./engine.js";
@@ -70,10 +71,16 @@ export default Plugin.define({
     // event stream; a TUI renders them as toasts, and headless runs simply have
     // no subscriber.
     let publishNotification: ((event: EngineNotification) => Promise<void>) | undefined;
+    // OpenCode's `acp` command sets OPENCODE_CLIENT=acp and starts a dedicated
+    // server for the agent connection, so the app name identifies every
+    // unregistered session in this process as ACP. TUI and Desktop share a
+    // server and keep using explicit client registration.
+    const processClient = processClientForApp(context.app.name);
     const engine = new OffpeakEngine({
       recoveries,
       sessionOverrides,
       clients,
+      ...(processClient ? { processClient } : {}),
       location: context.location?.directory ?? "",
       config,
       sessions,

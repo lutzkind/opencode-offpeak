@@ -215,6 +215,7 @@ test("GUI RPC targets the selected session's server and the settings helpers nev
     [{ action: "client-set", client: "desktop", protection: "off", sessionID: "ses_remote" }],
   );
   assert.equal(peakInferencePermitted(read), true);
+  assert.equal(ownershipLabel("acp"), "ACP session");
   assert.equal(ownershipLabel("unknown"), "Unknown client; protected");
   assert.match(sourceLabel("unknown"), /protected/);
 });

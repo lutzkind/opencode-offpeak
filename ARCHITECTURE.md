@@ -20,19 +20,21 @@ context.
 
 ## User model
 
-Two persistent client globals and one per-chat setting:
+Three persistent client globals and one per-chat setting:
 
 | State | Effect |
 |---|---|
 | CLI global `ON` | CLI chats wait for off-peak unless a chat overrides |
 | Desktop global `ON` | Desktop chats wait for off-peak unless a chat overrides |
+| ACP global `ON` | ACP chats wait for off-peak unless a chat overrides |
 | Chat `follow global` | follows the client that most recently opened the chat |
 | Chat `always protect` | waits at peak even when its client global is `OFF` |
 | Chat `allow peak` | runs at verified peak prices even when its global is `ON` |
 
-Defaults are `ON` for both clients and `follow global` for every chat. A chat
-no client has registered stays protected (fail-closed). Invalid configuration
-and `UNKNOWN` pricing always fail closed, including for an `allow peak` chat.
+Defaults are `ON` for all three clients and `follow global` for every chat. A
+chat with neither a client registration nor a known process surface stays
+protected (fail-closed). Invalid configuration and `UNKNOWN` pricing always
+fail closed, including for an `allow peak` chat.
 
 ## Client identification
 
@@ -42,11 +44,18 @@ registers that observation with the server that owns the chat:
 
 - TUI: `context.client.rpc(...)` registers the routed/active session as `cli`.
 - GUI: the selected session's `SessionRef.server.client` registers it as `desktop`.
+- ACP: OpenCode's `acp` command sets `OPENCODE_CLIENT=acp` and starts a
+  dedicated server for the agent connection. The plugin reads that identity as
+  `context.app.name === "acp"` and uses it as the process surface for every
+  unregistered session in that server. There is no ACP client extension to
+  register a chat.
 
 Registration is idempotent and additive. The most recent client becomes the
-chat's `owner`; opening an existing chat in the other client updates the owner,
-so the switch in the client the user is actually using takes effect. An explicit
-per-chat setting is unaffected by ownership.
+chat's `owner`; opening an existing chat in another client updates the owner,
+so the switch in the client the user is actually using takes effect. An
+explicit per-chat setting is unaffected by ownership, and an explicit client
+registration wins over the ACP process surface. A headless `opencode run` has no
+known process surface and remains `UNKNOWN`.
 
 ## Request path
 
@@ -102,8 +111,9 @@ hold, timer, or persistence side effect.
 
 - `offpeak.json` — pricing policy only: `schemaVersion`, `displayTimeZone`, and
   optional `policies`. `enabled` and `mode` from v0.4.x are accepted and ignored.
-- `opencode-offpeak/clients-v1` — `defaults {cli, desktop}` and per-chat
-  `{clients, owner, updatedAt}`.
+- `opencode-offpeak/clients-v1` — `defaults {cli, desktop, acp}` and per-chat
+  `{clients, owner, updatedAt}`. A document written before the ACP surface
+  migrates its missing `acp` field to `on`.
 - `opencode-offpeak/session-overrides-v1` — explicit per-chat `on`/`off` only.
   Absence means follow-global.
 - `opencode-offpeak/recovery-v1` — same-session recovery markers, scoped by
@@ -117,7 +127,7 @@ own delta, so a stale OpenCode location cannot revert another location's newer
 setting. A settings change also wakes every engine in the process; each hold
 re-reads both documents before re-evaluating, so a switch to `OFF` releases a
 request even when another location handled the command. Reads happen before
-every protection decision; a read failure falls back to both globals `ON`,
+every protection decision; a read failure falls back to all three globals `ON`,
 unknown ownership, no chat override, and refused writes (fail-closed).
 
 `session.deleted` removes a chat's ownership and override. Bounded lazy cleanup

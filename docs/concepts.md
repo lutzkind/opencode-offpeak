@@ -1,15 +1,19 @@
 # Concepts
 
-## Two globals, one chat choice
+## Client globals and one chat choice
 
 - **CLI Protection** — a persistent global switch for chats opened in the CLI/TUI.
 - **Desktop Protection** — an independent persistent global switch for chats opened in Desktop.
+- **ACP Protection** — an independent persistent global switch for the dedicated
+  headless Agent Client Protocol server used by IDEs.
 - **This chat** — `follow global`, `always protect`, or `allow peak`.
 
-Both globals start ON. A chat without an explicit setting follows the client
-that most recently opened it. A chat no client has registered stays protected.
+All globals start ON. A chat without an explicit setting follows the client
+that most recently opened it. A chat in a dedicated ACP server process follows
+the ACP global; a chat with neither a registration nor a known process surface
+stays protected.
 
-An explicit chat setting wins over either global in both directions:
+An explicit chat setting wins over any global in both directions:
 
 ```text
 global OFF + chat “Always protect” → waits at peak
@@ -17,8 +21,14 @@ global ON  + chat “Allow peak”     → runs at peak
 ```
 
 The Desktop settings page and `/offpeak` expose the same state. `/offpeak on`
-changes only the surface that ran it; `/offpeak desktop on` (or `cli on`) changes
-one named client explicitly.
+changes only the surface that ran it; `/offpeak desktop on`, `/offpeak cli on`,
+and `/offpeak acp on` change one named client explicitly.
+
+ACP is a process surface, not a chat registration. OpenCode's `acp` command
+sets the app identity to `acp` and starts a dedicated server, so the plugin can
+attribute every unregistered session in that process without guessing from
+traffic. ACP has no TUI toast; with ACP Protection ON a held request has no
+visible waiting state.
 
 ## Pricing policy
 

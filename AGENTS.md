@@ -18,7 +18,7 @@ Tests use fixtures and must not incur provider charges.
 ## Production
 
 - This repository contains one OpenCode v2 package with `server`, `tui`, and `gui-experimental` entrypoints. The server remains the only pricing authority. Do not add a parallel daemon, DB, scheduler, queue, provider proxy, or second server initialization in the GUI bundle.
-- Request enforcement belongs at the v2 model and HTTP/WebSocket hooks. Invalid config, unknown models for a configured provider, and chats no client has registered must fail closed.
-- Protection is exactly two client globals plus one per-chat setting (`on`, `off`, follow-global). An explicit chat setting wins over either global; there is no installation-wide enable switch and no queue.
+- Request enforcement belongs at the v2 model and HTTP/WebSocket hooks. Invalid config, unknown models for a configured provider, and chats with neither a client registration nor a known process surface must fail closed.
+- Protection is three client globals (CLI, Desktop, ACP) plus one per-chat setting (`on`, `off`, follow-global). ACP is identified only from OpenCode's dedicated `acp` server app identity; an explicit chat setting wins over any global; there is no installation-wide enable switch and no queue.
 - Keep the OpenCode support range explicit and test the installed API version before expanding it.
 - Do not place credentials, auth files, provider responses, or private user prompts in documentation, issues, or handoffs.

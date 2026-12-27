@@ -118,7 +118,7 @@ export default Plugin.define({
     ctx.add(Command, () => ({
       id: "settings",
       title: "OpenCode Offpeak settings",
-      description: "Independent CLI and Desktop peak-price protection",
+      description: "Independent CLI, Desktop, and ACP peak-price protection",
       run: () => ctx.layout.settings("opencode-offpeak"),
     }));
 

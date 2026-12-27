@@ -50,6 +50,22 @@ test("explicit client forms change only the named global", () => {
   assert.throws(() => plan("/offpeak cli sometimes"), /Usage: \/offpeak cli on\|off/);
 });
 
+test("the ACP global is an explicit client form", () => {
+  assert.deepEqual(plan("/offpeak acp off").request, {
+    action: "client-set",
+    client: "acp",
+    protection: "off",
+    sessionID: "ses_chat_a",
+  });
+  assert.deepEqual(plan("/offpeak client acp on").request, {
+    action: "client-set",
+    client: "acp",
+    protection: "on",
+    sessionID: "ses_chat_a",
+  });
+  assert.throws(() => plan("/offpeak acp sometimes"), /Usage: \/offpeak acp on\|off/);
+});
+
 test("chat on, off, and auto set that chat only", () => {
   assert.deepEqual(plan("/offpeak chat off").request, {
     action: "session-set",
@@ -100,7 +116,7 @@ test("status sends only the status request and formats the simplified model", as
         calls.push(input);
         return {
           status: {
-            clientDefaults: { cli: "ON", desktop: "OFF" },
+            clientDefaults: { cli: "ON", desktop: "OFF", acp: "ON" },
             client: {
               ownership: "desktop",
               protection: "ON",
@@ -130,6 +146,7 @@ test("status sends only the status request and formats the simplified model", as
   ]);
   assert.match(result.text, /CLI protection: ON/);
   assert.match(result.text, /Desktop protection: OFF/);
+  assert.match(result.text, /ACP protection: ON/);
   assert.match(result.text, /This chat: always protect \(explicit\)/);
   assert.match(result.text, /Requests: BLOCKED/);
   assert.doesNotMatch(result.text, /Queue|Mode:|Plugin:/);
@@ -159,17 +176,18 @@ test("status reports a chat that follows its client global", async () => {
   assert.match(result.text, /Requests: ALLOWED/);
 });
 
-test("global feedback names the changed client and leaves the other alone", () => {
-  const output = { client: { defaults: { cli: "OFF", desktop: "ON" } } };
+test("global feedback names the changed client and leaves the others alone", () => {
+  const output = { client: { defaults: { cli: "OFF", desktop: "ON", acp: "ON" } } };
   const text = formatOffpeakResult(plan("/offpeak off"), output, cli);
   assert.match(text, /^CLI protection: OFF$/m);
   assert.match(text, /Desktop protection: ON \(not modified\)/);
+  assert.match(text, /ACP protection: ON \(not modified\)/);
 });
 
 test("chat feedback shows explicit settings and the effective state", () => {
   const output = {
     client: {
-      defaults: { cli: "ON", desktop: "ON" },
+      defaults: { cli: "ON", desktop: "ON", acp: "ON" },
       session: {
         sessionID: "ses_chat_a",
         ownership: "cli",
@@ -183,4 +201,5 @@ test("chat feedback shows explicit settings and the effective state", () => {
   assert.match(text, /This chat: allow peak \(explicit\)/);
   assert.match(text, /Effective protection: OFF/);
   assert.match(text, /CLI protection: ON \(unchanged\)/);
+  assert.match(text, /ACP protection: ON \(unchanged\)/);
 });

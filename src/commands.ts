@@ -29,7 +29,7 @@ export interface OffpeakCommandPlan {
   surface: OffpeakSurface;
   direction?: "on" | "off" | "auto";
   /** The client whose global this command changes, when it is not the surface. */
-  client?: "cli" | "desktop";
+  client?: "cli" | "desktop" | "acp";
 }
 
 export interface OffpeakCommandResult {
@@ -45,8 +45,11 @@ function isDirection(value: string | undefined): value is Direction {
   return value === "on" || value === "off";
 }
 
-function surfaceLabel(surface: OffpeakSurface): string {
-  return surface === "cli" ? "CLI" : "Desktop";
+function surfaceLabel(surface: string | undefined): string {
+  if (surface === "cli") return "CLI";
+  if (surface === "desktop") return "Desktop";
+  if (surface === "acp") return "ACP";
+  return "unknown";
 }
 
 function withSession(context: OffpeakCommandContext): { sessionID?: string } {
@@ -142,7 +145,7 @@ export function planOffpeakCommand(
     };
   }
 
-  if (action === "cli" || action === "desktop") {
+  if (action === "cli" || action === "desktop" || action === "acp") {
     if (!isDirection(argument)) {
       throw new Error(`Usage: /offpeak ${action} on|off`);
     }
@@ -207,8 +210,14 @@ export function planOffpeakCommand(
       return { request: clientRequest(context), kind: "status", surface: context.surface };
     }
     const [who, direction] = parts;
-    if (parts.length !== 2 || (who !== "cli" && who !== "desktop") || !isDirection(direction)) {
-      throw new Error("Usage: /offpeak cli on|off or /offpeak desktop on|off");
+    if (
+      parts.length !== 2 ||
+      (who !== "cli" && who !== "desktop" && who !== "acp") ||
+      !isDirection(direction)
+    ) {
+      throw new Error(
+        "Usage: /offpeak cli on|off, /offpeak desktop on|off, or /offpeak acp on|off",
+      );
     }
     return {
       request: {
@@ -225,13 +234,13 @@ export function planOffpeakCommand(
   }
 
   throw new Error(
-    "Usage: /offpeak status | /offpeak on | /offpeak off | /offpeak chat on|off|auto | /offpeak cli on|off | /offpeak desktop on|off",
+    "Usage: /offpeak status | /offpeak on | /offpeak off | /offpeak chat on|off|auto | /offpeak cli on|off | /offpeak desktop on|off | /offpeak acp on|off",
   );
 }
 
 interface StatusShape {
   enabled?: boolean;
-  clientDefaults?: { cli?: string; desktop?: string };
+  clientDefaults?: { cli?: string; desktop?: string; acp?: string };
   client?: {
     ownership?: string;
     protection?: string;
@@ -256,6 +265,7 @@ interface StatusShape {
 function surfaceName(surface: string | undefined): string {
   if (surface === "cli") return "CLI";
   if (surface === "desktop") return "Desktop";
+  if (surface === "acp") return "ACP";
   return "unknown";
 }
 
@@ -278,7 +288,8 @@ function chatLabel(
     return "allow peak (explicit)";
   }
   if (client.source === "client-default") {
-    const owner = client.ownership === "desktop" ? "desktop" : "cli";
+    const owner =
+      client.ownership === "desktop" || client.ownership === "acp" ? client.ownership : "cli";
     return `follows the ${surfaceName(owner)} global (${defaults?.[owner] ?? client.protection ?? "ON"})`;
   }
   return "protected (no client registration yet)";
@@ -311,6 +322,7 @@ export function formatOffpeakStatus(
   return [
     `CLI protection: ${defaults?.cli ?? "ON"}`,
     `Desktop protection: ${defaults?.desktop ?? "ON"}`,
+    `ACP protection: ${defaults?.acp ?? "ON"}`,
     `This chat: ${chatLabel(status.client, defaults)}`,
     `Pricing: ${pricing}${detail}`,
     `Requests: ${status.requestsAllowed ? "ALLOWED" : "BLOCKED"}`,
@@ -334,12 +346,17 @@ export function formatOffpeakStatus(
 function formatClientGlobal(plan: OffpeakCommandPlan, output: OffpeakRpcOutput): string {
   const defaults = output.client?.defaults;
   const target = plan.client ?? plan.surface;
-  const other = target === "cli" ? "desktop" : "cli";
+  const clients = ["cli", "desktop", "acp"] as const;
   const own = defaults ? defaults[target] : plan.direction === "off" ? "OFF" : "ON";
   return [
     `${surfaceLabel(target)} protection: ${own}`,
-    `${surfaceLabel(other)} protection: ${defaults ? defaults[other] : "unknown"} (not modified)`,
-    `Applies to ${target === "cli" ? "CLI" : "Desktop"} chats without an explicit per-chat setting.`,
+    ...clients
+      .filter((client) => client !== target)
+      .map(
+        (client) =>
+          `${surfaceLabel(client)} protection: ${defaults ? defaults[client] : "unknown"} (not modified)`,
+      ),
+    `Applies to ${surfaceLabel(target)} chats without an explicit per-chat setting.`,
   ].join("\n");
 }
 
@@ -369,6 +386,7 @@ function formatChat(plan: OffpeakCommandPlan, output: OffpeakRpcOutput): string 
     `Effective protection: ${session.protection}`,
     `CLI protection: ${defaults?.cli ?? "ON"} (unchanged)`,
     `Desktop protection: ${defaults?.desktop ?? "ON"} (unchanged)`,
+    `ACP protection: ${defaults?.acp ?? "ON"} (unchanged)`,
     session.protection === "OFF"
       ? "Verified peak-priced requests may run immediately in this chat."
       : "Verified peak-priced requests wait for off-peak and continue automatically.",
@@ -385,8 +403,7 @@ export function formatOffpeakResult(
       return formatClientGlobal(plan, output);
     case "chat":
       return formatChat(plan, output);
-    case "pricing":
-    case "status":
+    // "status" and "pricing" share the default branch.
     default:
       if (output.status) return formatOffpeakStatus(output.status, context);
       if (output.client) return formatChat(plan, output);
