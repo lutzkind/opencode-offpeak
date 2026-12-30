@@ -1,8 +1,8 @@
 # Roadmap
 
-## Current: 0.6.x
+## Current: 0.7.x
 
-- OpenCode CLI v2.0.26 API adapter; compatibility extended through 2.6.7 (`>=2.0.26 <2.7.0`), including background compaction and OpenCode 2.5.x/2.6.x.
+- OpenCode CLI v2.0.26 API adapter; compatibility extended through 2.7.0 (`>=2.0.26 <2.8.0`), including background compaction and OpenCode 2.5.x/2.6.x/2.7.x.
 - Three independent persistent client globals: CLI Protection, Desktop Protection, and ACP Protection (dedicated `opencode acp` process identity).
 - One per-chat setting: follow the client global, always protect, or allow peak. The most recently opened client owns the chat default; an explicit registration wins over the ACP process surface.
 - Native Desktop settings page as a Psychoscript GUI plugin (`./gui-experimental` → `gui/plugin.toml`, `gui/init.ts`, contract 1.22) with the CLI and Desktop global switches and the per-chat selector.

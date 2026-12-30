@@ -1,5 +1,92 @@
 # Decisions
 
+## 2026-12-30: Host-triggered release compatibility agent
+
+New stable OpenCode CLI/Desktop releases are watched hourly by a host systemd
+timer (`opencode-offpeak-release-watch`) and handled by the non-interactive
+OpenCode agent on `opencode-go/deepseek-v4.1-flash#max`. The watcher is the
+deterministic gate: it requires a stable upstream release with both CLI and
+Desktop assets, launches the agent only for an unseen version, and does not
+deploy host state until the agent's release is verified in Git/GitHub. The
+agent owns compatibility code/tests, PR/CI merge, tag and GitHub release; the
+watcher owns the atomic host CLI install, plugin-pin backup/update, reload,
+live server/RPC verification, shared handoff mount readback, and completion
+email.
+
+Rejected alternatives:
+
+- A native OpenCode prompt automation: it would spend a model turn on every
+  tick even when upstream is unchanged, and a release gate needs deterministic
+  deduplication, checksum verification, rollback-safe ordering, and state.
+- Letting the agent edit the live server config directly: an interrupted agent
+  could leave the host CLI and plugin pin mismatched. The watcher proves the
+  new plugin on the old CLI before installing the new binary and checking the
+  new pairing.
+- Auto-updating the remote macOS Desktop app from this host: the app is not
+  reachable here; the handoff records the exact new tag for the user's Desktop
+  config while server-side `features.gui` resolution is verified.
+
+The plugin runtime and architecture are unchanged: no daemon, queue, or
+scheduler is added to the package; the automation is host release
+infrastructure.
+
+## 2026-12-30: OpenCode 2.7.0 compatibility (v0.7.0)
+
+OpenCode **2.7.0** was published at 2026-12-29T08:51:22Z. The latest stable
+GitHub release carries `opencode-linux-x64.tar.gz`, `SHA256SUMS`, and 12
+Desktop assets; the official update channel
+`https://opencode.ai/update/api/latest/cli/npm` reports `2.7.0`, and npm
+`@opencode/cli` latest is `2.7.0`.
+
+The published `@opencode/plugin` 2.7.0 package was unpacked and diffed against
+2.6.7. Only nine files changed: `dist/host.{js,d.ts}`,
+`dist/promise/adapter.{js,d.ts}`, `dist/source.js`, `dist/source.d.ts`,
+`dist/source.bun.js`, `dist/source.node.js`, and `package.json`.
+`gui-experimental/` is byte-identical: the contract 1.23 schema, ambient
+declarations, UI types, tsconfig, and manifest all have the same hashes. The
+changes are: `Host.resolve` canonicalizes real paths and excludes contract
+`2.x` native TUI root `plugin.toml` manifests from Desktop GUI resolution; the
+Promise adapter runs plugin cleanup in the unload context and preserves
+permission callback errors; the source loader resolves symlinked plugin folders
+so reloads work; and the package pins `@opencode/*` 2.7.0. `model.request`,
+`http.request`, `experimental.ws.handshake`, `experimental.ws.send`, `retry`,
+session events, storage, RPC, TUI surfaces, and the Desktop `gui-experimental`
+contract keep their 2.6.7 signatures. Upstream 2.7.0's Code Mode
+`fetch`/`opencode_api` permission, `webfetch` removal, subagent/background-job
+synchronization, Desktop table and performance changes, and ACP session fixes do
+not touch this plugin's hooks or GUI contract.
+
+Decision: widen the declared server/TUI range to `>=2.0.26 <2.8.0` (validated
+through 2.7.0), raise the build dependency to `@opencode/plugin@2.7.0`, and ship
+`v0.7.0`. The Psychoscript GUI manifest keeps contract `1.22` (`server-rpc`),
+which remains loadable under the unchanged 1.23 declarations; no GUI code or
+contract change is required. 2.8.0 stays rejected until tested.
+
+Rejected alternatives:
+
+- Updating the GUI manifest to contract `1.23` or changing GUI code. The
+  `gui-experimental` declarations and schema are byte-identical between 2.6.7
+  and 2.7.0, and the existing contract 1.22 manifest resolves through
+  `./gui-experimental` under the 2.7.0 host.
+- Leaving the build dependency at 2.6.7. The declared range already admits
+  2.7.0, but the release would overstate what was compiled and tested.
+- Widening to 2.8.0. That release does not exist; the guard stays fail-closed
+  until it is tested.
+
+Validation: full suite on the checksum-verified isolated OpenCode **2.7.0** CLI
+(`opencode-linux-x64.tar.gz`, SHA-256
+`da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60`): **151
+tests, 0 failures**, including the real fixture, packed-install, shared
+`command` RPC, and real-TUI smoke/client tests; `npm run lint`, `npm run
+typecheck` (including `gui/tsconfig.json` against the 2.7.0 contract 1.23
+declarations), and `npm pack --dry-run` pass. An isolated 2.7.0 server reports
+`features.server=true`, `features.tui=true`, and `features.gui=true`, resolves
+`./gui-experimental` to `gui/plugin.toml`, and serves the shared `command` RPC;
+a second isolated 2.7.0 server started with `OPENCODE_CLIENT=acp` attributes an
+unregistered chat to `acp` and follows `/offpeak acp off`. The remote macOS
+Desktop app still has to update its own `opencode.json(c)` to `#v0.7.0` and
+restart.
+
 ## 2026-12-27: OpenCode 2.6.7 and the Psychoscript Desktop GUI (v0.6.0)
 
 OpenCode published 2.4.4–2.6.7 after v0.5.2. OpenCode 2.5.0 (2026-12-09)

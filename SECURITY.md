@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are developed on the latest release. Version 0.6.x supports OpenCode CLI/TUI `>=2.0.26 <2.7.0` and the Psychoscript Desktop GUI on OpenCode Desktop 2.6.0+.
+Security fixes are developed on the latest release. Version 0.7.x supports OpenCode CLI/TUI `>=2.0.26 <2.8.0` and the Psychoscript Desktop GUI on OpenCode Desktop 2.6.0+.
 
 ## Reporting a vulnerability
 

@@ -2,7 +2,7 @@
  * OpenCode host compatibility.
  *
  * The plugin is tested against the OpenCode v2 plugin API shipped with
- * OpenCode 2.0.26 through 2.6.7. Hosts before 2.0.26 activate TUI plugins
+ * OpenCode 2.0.26 through 2.7.0. Hosts before 2.0.26 activate TUI plugins
  * outside the Solid keymap provider owner, so `context.keymap.layer()` fails
  * with "Keymap.Provider is missing" even though the plugin follows the
  * documented API.
@@ -39,14 +39,19 @@
  * keep their 2.4/2.5 signatures; 2.6.1 through 2.6.7 add and fix Desktop and
  * server behavior without changing the `model.request`, `http.request`,
  * WebSocket, `retry`, session event, storage, RPC, or TUI keymap contracts.
- * The server and TUI entrypoints therefore support the full `>=2.0.26 <2.7.0`
- * range, with 2.6.7 validated. The Desktop GUI entrypoint targets the new
+ * OpenCode 2.7.0 changes only plugin host resolution and source reloading
+ * (realpath/symlink handling and excluding contract 2.x native TUI manifests
+ * from Desktop GUI resolution), Promise cleanup context and permission callback
+ * error preservation, and its package version pins; the server, TUI, storage,
+ * RPC, event, and `gui-experimental` contract 1.23 declarations are unchanged.
+ * The server and TUI entrypoints therefore support the full `>=2.0.26 <2.8.0`
+ * range, with 2.7.0 validated. The Desktop GUI entrypoint targets the
  * Psychoscript contract 1.22 and requires OpenCode Desktop 2.6.0 or newer.
  *
  * Unsupported hosts must fail with this explicit compatibility error instead
  * of the confusing runtime failure.
  */
-export const SUPPORTED_OPENCODE_RANGE = ">=2.0.26 <2.7.0";
+export const SUPPORTED_OPENCODE_RANGE = ">=2.0.26 <2.8.0";
 
 const VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$/;
 
@@ -59,7 +64,7 @@ export function isSupportedOpenCodeVersion(version: string): boolean {
   const patch = Number(match[3]);
   if (major !== 2) return false;
   if (minor === 0) return patch >= 26;
-  return minor >= 1 && minor <= 6;
+  return minor >= 1 && minor <= 7;
 }
 
 /**

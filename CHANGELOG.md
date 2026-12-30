@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.0 - 2026-12-30
+
+### Changed
+
+- **OpenCode 2.7.0 hosts are validated.** OpenCode 2.7.0 was published
+  2026-12-29T08:51:22Z with Linux CLI, `SHA256SUMS`, and 12 Desktop assets; the
+  official update channel and npm `@opencode/cli` latest both report 2.7.0. The
+  declared range widens to `>=2.0.26 <2.8.0` (still rejecting 2.8.0) and the
+  build dependency moves to `@opencode/plugin@2.7.0`.
+- **No runtime or GUI code change is required.** Unpacking and diffing
+  `@opencode/plugin` 2.6.7 → 2.7.0 changes only nine files: `dist/host.{js,d.ts}`
+  (realpath handling and excluding contract 2.x native TUI manifests from
+  Desktop GUI resolution), `dist/promise/adapter.{js,d.ts}` (unload-context
+  cleanup and permission callback error preservation), `dist/source.*` (symlink
+  reload fixes), and `package.json` (2.7.0 pins). `gui-experimental/` is
+  byte-identical (contract 1.23 schema/declarations unchanged), and
+  `model.request`, `http.request`, the experimental WebSocket hooks, `retry`,
+  session events, storage, RPC, and TUI surfaces keep their 2.6.7 signatures.
+  The Desktop manifest stays on contract 1.22 (`server-rpc`) and its version is
+  bumped to 0.7.0.
+- Runtime behavior, pricing policy, holds, recovery, storage, RPC, and the
+  one-server pricing authority are identical to v0.6.0.
+
+### Validation
+
+- Full suite on the checksum-verified isolated OpenCode **2.7.0** CLI
+  (`opencode-linux-x64.tar.gz`, SHA-256
+  `da3079ad0a80fa2c4c751ac5a14e1d6f7877f2529cbc417a039fe563e7171c60`):
+  **151 tests, 0 failures**, including the real fixture, packed-install, shared
+  `command` RPC, and real-TUI smoke/client checks; `npm run lint`,
+  `npm run typecheck` (including `gui/tsconfig.json` against the 2.7.0 GUI
+  declarations), and `npm pack --dry-run` pass. Zero paid provider traffic.
+- An isolated 2.7.0 server reports `features.server=true`, `features.tui=true`,
+  and `features.gui=true`, resolves the package's `./gui-experimental` export to
+  `gui/plugin.toml`, and serves the shared `command` RPC. A second isolated
+  server started with `OPENCODE_CLIENT=acp` attributes an unregistered chat to
+  `acp` and follows `/offpeak acp off`.
+
 ## 0.6.0 - 2026-12-27
 
 ### Changed

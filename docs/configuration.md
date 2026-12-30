@@ -113,7 +113,7 @@ invalid configuration, and it is removed when the chat is deleted.
   fail-closed behavior until the user explicitly sets `/offpeak acp off`.
 - OpenCode Desktop 2.6 and newer no longer loads the old Electron
   `dist/gui-experimental.cjs` bundle. Update the Desktop config entry to
-  `#v0.6.0` (or newer), restart Desktop, and approve the Psychoscript GUI
+  `#v0.7.0` (or newer), restart Desktop, and approve the Psychoscript GUI
   plugin and its `server-rpc` capability. The server/TUI entrypoints remain
   installed through the same plugin entry.
 
