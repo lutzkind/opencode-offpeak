@@ -10,8 +10,9 @@ Desktop assets, launches the agent only for an unseen version, and does not
 deploy host state until the agent's release is verified in Git/GitHub. The
 agent owns compatibility code/tests, PR/CI merge, tag and GitHub release; the
 watcher owns the atomic host CLI install, plugin-pin backup/update, reload,
-live server/RPC verification, shared handoff mount readback, and completion
-email.
+supported `opencode service restart` when the shared service still runs the old
+binary (`opencode api` never replaces a running service), live server/RPC
+verification, shared handoff mount readback, and completion email.
 
 Rejected alternatives:
 

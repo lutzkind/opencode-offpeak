@@ -92,9 +92,11 @@ After the agent exits, the watcher verifies the new tag is merged into
 and the GitHub release asset has a digest. It then performs the server update:
 pins the exact new tag in `/root/.config/opencode/opencode.json` (with a
 timestamped backup), proves the new plugin loads on the previous CLI, checksum
-verifies and atomically installs the new host CLI, reloads and verifies
-`/api/info`, `/api/plugin` (`server`, `tui`, `gui` active), and the read-only
-offpeak RPC status. It appends deployment evidence to the shared handoff,
+verifies and atomically installs the new host CLI, then uses the supported
+`opencode service restart` when the running background service is still on the
+old binary (`opencode api` never replaces a running service and `opencode
+reload` only reloads config). It verifies `/api/info`, `/api/plugin` (`server`,
+`tui`, `gui` active), and the read-only offpeak RPC status. It appends deployment evidence to the shared handoff,
 computes `shared-mount-verification.txt`, and sends the completion email.
 
 Failures retry up to three times with cooldown (six hours for the agent, thirty
