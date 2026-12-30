@@ -31,7 +31,7 @@ that is the only automation.
 ## Install
 
 ```sh
-opencode plugin add git+https://github.com/lutzkind/opencode-offpeak.git#v0.6.0
+opencode plugin add git+https://github.com/lutzkind/opencode-offpeak.git#v0.7.0
 ```
 
 Restart OpenCode after installation. The plugin is enabled with all client
@@ -46,7 +46,7 @@ run, and list the same tag in **Desktop's own** `opencode.json(c)`:
 
 ```jsonc
 {
-  "plugins": ["git+https://github.com/lutzkind/opencode-offpeak.git#v0.6.0"]
+  "plugins": ["git+https://github.com/lutzkind/opencode-offpeak.git#v0.7.0"]
 }
 ```
 
@@ -61,7 +61,7 @@ TUI or Desktop composer. The same `/offpeak` slash command is available in the
 Desktop composer.
 
 Updating from an older release: OpenCode Desktop 2.6 no longer loads the legacy
-Electron `.cjs` bundle shipped through v0.5.2, so install `#v0.6.0` on Desktop
+Electron `.cjs` bundle shipped through v0.5.2, so install `#v0.7.0` on Desktop
 as well as on the server. Desktop 2.5.x used the retired Electron plugin format;
 use Desktop 2.6.0 or newer for the GUI.
 
@@ -156,13 +156,14 @@ during migration so an existing file keeps working without an edit.
 
 ## Compatibility
 
-OpenCode CLI/TUI `>=2.0.26 <2.7.0`; validated through **2.6.7** (including
-2.5.x and 2.6.x). The Desktop GUI entrypoint uses the OpenCode 2.6 Psychoscript
-API (contract 1.22, `server-rpc` capability), requires **OpenCode Desktop
-2.6.0+**, and is validated against the 2.6.7 GUI SDK. The CLI/TUI server
-entrypoint refuses to initialize on an unsupported host with a clear error
-instead of failing later; Desktop loads the GUI folder only after the user
-approves its declared capability.
+OpenCode CLI/TUI `>=2.0.26 <2.8.0`; validated through **2.7.0** (including
+2.5.x, 2.6.x, and 2.7.x). The Desktop GUI entrypoint uses the OpenCode 2.6+
+Psychoscript API (contract 1.22, `server-rpc` capability), requires **OpenCode
+Desktop 2.6.0+**, and is validated against the 2.7.0 GUI SDK (whose contract
+1.23 declarations are unchanged from 2.6.7). The CLI/TUI server entrypoint
+refuses to initialize on an unsupported host with a clear error instead of
+failing later; Desktop loads the GUI folder only after the user approves its
+declared capability.
 
 ACP detection uses the `acp` app identity that OpenCode exposes in its
 dedicated ACP server. On a host that does not expose it, ACP sessions remain

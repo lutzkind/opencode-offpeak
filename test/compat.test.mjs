@@ -10,8 +10,8 @@ import {
 
 const root = path.resolve(import.meta.dirname, "..");
 
-test("supported OpenCode versions match the tested 2.0.26–2.6.x range", () => {
-  assert.equal(SUPPORTED_OPENCODE_RANGE, ">=2.0.26 <2.7.0");
+test("supported OpenCode versions match the tested 2.0.26–2.7.x range", () => {
+  assert.equal(SUPPORTED_OPENCODE_RANGE, ">=2.0.26 <2.8.0");
   for (const version of [
     "2.0.26",
     "2.0.27",
@@ -63,6 +63,11 @@ test("supported OpenCode versions match the tested 2.0.26–2.6.x range", () => 
     "2.6.7",
     "v2.6.7",
     "2.6.99",
+    "2.7.0",
+    "v2.7.0",
+    "2.7.0-beta.1",
+    "2.7.1",
+    "2.7.99",
   ]) {
     assert.equal(isSupportedOpenCodeVersion(version), true, version);
   }
@@ -70,8 +75,8 @@ test("supported OpenCode versions match the tested 2.0.26–2.6.x range", () => 
     "2.0.25",
     "2.0.18",
     "1.18.35",
-    "2.7.0",
-    "2.7.1",
+    "2.8.0",
+    "2.8.1",
     "3.0.0",
     "not-a-version",
     "",
@@ -102,13 +107,16 @@ test("compatibility guard passes inside the range and fails clearly outside it",
   assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.6.0" }, "server"));
   assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.6.7" }, "TUI"));
   assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.6.99" }, "server"));
+  assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.7.0" }, "TUI"));
+  assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.7.1" }, "server"));
+  assert.doesNotThrow(() => assertSupportedOpenCode({ version: "2.7.99" }, "server"));
   assert.throws(
     () => assertSupportedOpenCode({ version: "2.0.25" }, "TUI"),
-    /opencode-offpeak requires OpenCode >=2\.0\.26 <2\.7\.0; this TUI host runs 2\.0\.25\. Use an OpenCode release inside that range, or update opencode-offpeak before using a newer host, then restart OpenCode\./,
+    /opencode-offpeak requires OpenCode >=2\.0\.26 <2\.8\.0; this TUI host runs 2\.0\.25\. Use an OpenCode release inside that range, or update opencode-offpeak before using a newer host, then restart OpenCode\./,
   );
   assert.throws(
-    () => assertSupportedOpenCode({ version: "2.7.0" }, "server"),
-    /this server host runs 2\.7\.0/,
+    () => assertSupportedOpenCode({ version: "2.8.0" }, "server"),
+    /this server host runs 2\.8\.0/,
   );
   assert.throws(
     () => assertSupportedOpenCode(undefined, "server"),
@@ -123,7 +131,7 @@ test("compatibility guard passes inside the range and fails clearly outside it",
 test("the compatibility error never recommends upgrading a too-new host", () => {
   for (const [version, surface] of [
     ["2.0.25", "TUI"],
-    ["2.7.0", "server"],
+    ["2.8.0", "server"],
   ]) {
     assert.throws(
       () => assertSupportedOpenCode({ version }, surface),

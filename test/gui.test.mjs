@@ -391,7 +391,7 @@ const statusOutput = (overrides = {}) => ({
   },
 });
 
-test("the Psychoscript GUI manifest is self-contained and targets the OpenCode 2.6 contract", async () => {
+test("the Psychoscript GUI manifest is self-contained and targets the OpenCode 2.6+ contract", async () => {
   const manifest = await readFile(guiManifestPath, "utf8");
   assert.match(manifest, /^id = "opencode-offpeak"$/m);
   assert.match(manifest, /^contract = "1\.22"$/m);

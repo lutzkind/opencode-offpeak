@@ -2,8 +2,8 @@
 
 ## `/offpeak` is not recognized
 
-Confirm the installed CLI is within `>=2.0.26 <2.7.0`, install with
-`opencode plugin add git+https://github.com/lutzkind/opencode-offpeak.git#v0.6.0`,
+Confirm the installed CLI is within `>=2.0.26 <2.8.0`, install with
+`opencode plugin add git+https://github.com/lutzkind/opencode-offpeak.git#v0.7.0`,
 then restart OpenCode. Check `opencode plugin list` and the server logs.
 
 OpenCode 2.4 and newer load plugins asynchronously, so a TUI opened moments ago
@@ -25,7 +25,7 @@ the remote server's configuration and not from `cli.json`. Add the package there
 
 ```jsonc
 {
-  "plugins": ["git+https://github.com/lutzkind/opencode-offpeak.git#v0.6.0"]
+  "plugins": ["git+https://github.com/lutzkind/opencode-offpeak.git#v0.7.0"]
 }
 ```
 
@@ -99,7 +99,7 @@ held ACP request looks like silence; `/offpeak status` is the only signal there.
 Until v0.5.1, a command handled by one OpenCode location could not wake a hold
 owned by another location, so the request waited for the next off-peak boundary
 even though `/offpeak status` already showed `protection: OFF`. Update to the
-current release (`#v0.6.0` or newer) and retry. If it still waits, check that
+current release (`#v0.7.0` or newer) and retry. If it still waits, check that
 the chat's effective protection is `OFF` and that the model is not `UNKNOWN`;
 the status output shows both.
 

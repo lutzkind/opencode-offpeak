@@ -154,12 +154,14 @@ on start-up and explicit chat commands reaps only sessions that a supported
 
 ## Compatibility
 
-`package.json` declares `engines.opencode >=2.0.26 <2.7.0` and builds against
-`@opencode/plugin@2.6.7`. The server and TUI entrypoints check
+`package.json` declares `engines.opencode >=2.0.26 <2.8.0` and builds against
+`@opencode/plugin@2.7.0`. The server and TUI entrypoints check
 `context.app.version` at setup and refuse an unsupported host with an explicit
 error. The range has been validated at 2.0.26, 2.0.27, 2.0.30, 2.1.3, 2.2.6,
-2.3.0, 2.3.2, 2.4.0, 2.4.1, 2.4.2, 2.4.3, 2.5.1 (live TUI/RPC), and 2.6.7
-(live suite, server RPC, ACP identity, and GUI manifest resolution).
+2.3.0, 2.3.2, 2.4.0, 2.4.1, 2.4.2, 2.4.3, 2.5.1 (live TUI/RPC), 2.6.7 (live
+suite, server RPC, ACP identity, and GUI manifest resolution), and 2.7.0 (live
+suite, server RPC, ACP identity, GUI manifest resolution, and shared command
+RPC).
 
 OpenCode 2.4.4 added optional custom model responses on `http.request`;
 2.4.5/2.4.6 added MCP resilience, media handling, and fixes; 2.5.0/2.5.1
@@ -176,9 +178,20 @@ bundle built with `@opencode/plugin/gui` to a Psychoscript folder declared by
 GUI entrypoint is now a self-contained folder targeting Psychoscript contract
 1.22 (`server-rpc` capability, `plugin.defineWindow`, `ui.*` nodes,
 `Server.RpcAsync`, `Server.OnEvent`, and the `Sessions`/`Layout` host services).
-It requires OpenCode Desktop 2.6.0+ and is validated against the 2.6.7 GUI SDK
-(contract 1.23). Server and TUI surfaces keep their earlier signatures; 2.6.1
-through 2.6.7 add and fix Desktop and server behavior without changing them.
+It requires OpenCode Desktop 2.6.0+ and is validated against the 2.7.0 GUI SDK
+(contract 1.23 declarations, byte-identical to 2.6.7, with `./gui-experimental`
+resolving to the contract 1.22 manifest). Server and TUI surfaces keep their
+earlier signatures; 2.6.1 through 2.6.7 add and fix Desktop and server behavior
+without changing them.
+
+OpenCode 2.7.0 changes only plugin host resolution/source reloading (realpath
+and symlink handling plus excluding contract 2.x native TUI manifests from
+Desktop GUI resolution), Promise adapter cleanup context and permission callback
+error preservation, and 2.7.0 dependency pins. The upstream release also adds
+Code Mode `fetch`/`opencode_api` permissions, removes the standalone `webfetch`
+tool, synchronizes subagents/background jobs, and fixes Desktop tables and ACP
+session handling; none of those touch this plugin's hooks, storage, RPC, or
+Psychoscript GUI contract. No runtime or GUI code change was needed for 2.7.0.
 
 ## Testing contract
 
